@@ -1,0 +1,11 @@
+*
+!pyproject.toml
+!uv.lock
+!seed.py
+!main.py
+!commerce.py
+!genie.py
+!web/
+!web/*.js
+!web/*.html
+!web/*.css

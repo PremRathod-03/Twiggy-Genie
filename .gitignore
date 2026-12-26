@@ -1,0 +1,14 @@
+.env
+*.db*
+__pycache__/
+.venv/
+data/
+*.log
+
+.env.*
+!.env.example
+*.sqlite*
+.DS_Store
+
+evals/*.csv
+evals/*.json

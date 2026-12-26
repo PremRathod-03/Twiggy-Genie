@@ -1,0 +1,1 @@
+Read docs/BUILD_STATE.md and ARCHITECTURE.md first. Keep the eight MCP tools and token contract stable. Use the same commerce services for REST and MCP, and actual MCP for chat. Never send secrets or restaurant descriptions to a model. Run make verify before release. Do not publish data or personal credentials.
