@@ -9,6 +9,7 @@
 - [ ] Full provider evaluation without fallback
 - [ ] Review source and scan Git history for secrets
 - [x] Public repository created on 26 December 2026
-- [ ] Public deployment with persistent storage through 31 January
-- [ ] Verify incognito, remote MCP smoke and live tracking
+- [x] Public Render Free deployment verified
+- [ ] Persistent storage and uninterrupted availability through 31 January
+- [x] Verify incognito, remote MCP smoke and live tracking
 - [ ] Review competition rules and personal declaration before submitting

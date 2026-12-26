@@ -1,5 +1,12 @@
 # Twiggy Genie
 
+[Open the live demo](https://twiggy-genie-p5z7.onrender.com/) · [Readiness check](https://twiggy-genie-p5z7.onrender.com/ready) · [MCP endpoint](https://twiggy-genie-p5z7.onrender.com/mcp)
+
+Allow about a minute for the first visit after inactivity. Choose the fresh demo, select the spicy meal suggestion, review the basket and approve the preview. Open Orders to cancel before preparation. The free service can reset sessions and orders on restart.
+
+For external clients, use Streamable HTTP at `https://twiggy-genie-p5z7.onrender.com/mcp`. Obtain an isolated bearer token with the example below using the public origin in place of localhost.
+
+
 A local food-ordering simulator for the supplied six-city dataset. No real purchases. Python 3.12 recommended. The web app, REST API and MCP endpoint run together in a single container.
 
 ## Start on macOS
