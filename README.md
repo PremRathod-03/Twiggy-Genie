@@ -34,7 +34,7 @@ Use operation set, remove or replace for edits. Supply replace_dish_id for the o
 
 ## Configuration
 
-See .env.example. Export variables explicitly in the shell or set them on the hosting provider. The server does not automatically read a .env file. GROQ_API_KEY and GROQ_MODEL opt into external processing of free-form requests. Use a model supporting JSON output. Without both, or on extraction failure, requests use local rules. Provider compatibility and spend have not been verified. Do not enter sensitive content. Extraction uses a local food vocabulary and short numbers. Credentials authenticate the HTTP request. Catalogue descriptions are discarded at ingestion. The provider can suggest filters only. Up to three extractions run concurrently with a 200-token completion cap.
+See .env.example. Export variables explicitly in the shell or set them on the hosting provider. The server does not automatically read a .env file. GROQ_API_KEY and GROQ_MODEL opt into external processing of free-form requests. Use a model supporting JSON output. Without both, or on extraction failure, requests use local rules. Groq JSON extraction passed a live checkout smoke test. Quota exhaustion activates local rules. Do not enter sensitive content. Extraction uses a local food vocabulary and short numbers. Credentials authenticate the HTTP request. Catalogue descriptions are discarded at ingestion. The provider can suggest filters only. Up to three extractions run concurrently with an 800-token completion cap.
 
 ## Verification
 
@@ -47,7 +47,11 @@ For opt-in provider evaluation, put GROQ_API_KEY and GROQ_MODEL in a private .en
 
 ## Feature status
 
-Implemented locally: signup and login, profiles, checkout and isolation, eight MCP tools, catalogue search, simulated delivery and cancellation, streamed replies and tool activity, order history, deterministic English and partial Hinglish, single-item reorder from last delivery. Web UI includes speech input and read aloud where supported. Desktop and mobile Chromium passed checkout and cancellation. Local Docker passed browser and MCP checks and retained orders through a restart. Live provider, audio capture and hosted CI remain unverified. No group orders, weather, persistent transcript or guaranteed recovery of interrupted chat. See docs/BUILD_STATE.md for limitations.
+Implemented locally: signup and login, profiles, checkout and isolation, eight MCP tools, catalogue search, simulated delivery and cancellation, streamed replies and tool activity, order history, deterministic English and partial Hinglish, single-item reorder from last delivery. Web UI includes speech input and read aloud where supported. Desktop and mobile Chromium passed checkout and cancellation. Local Docker passed browser and MCP checks and retained orders through a restart. Hosted CI passed. Audio capture remains unverified. No group orders, weather, persistent transcript or guaranteed recovery of interrupted chat. See docs/BUILD_STATE.md for limitations.
+
+## Free deployment
+
+[Deploy this Docker service on Render](https://render.com/deploy?repo=https://github.com/PremRathod-03/Twiggy-Genie). The blueprint selects Free and reads the public URL from Render. Enter GROQ_API_KEY privately when prompted. Free instances sleep after 15 idle minutes and may take about a minute to wake. SQLite sessions and orders can disappear on restart. Use a fresh demo for each presentation. See [Render limitations](https://render.com/docs/free).
 
 ## Deployment
 

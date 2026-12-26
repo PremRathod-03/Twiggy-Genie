@@ -52,7 +52,8 @@ async def interpret(text):
     try:
         async with provider_slots, httpx.AsyncClient(timeout=6,trust_env=False) as h:
             res=await h.post("https://api.groq.com/openai/v1/chat/completions",
-                headers={"Authorization":"Bearer "+key},json={"model":model,"temperature":0,"max_completion_tokens":200,
+                headers={"Authorization":"Bearer "+key},json={"model":model,"temperature":0,"max_completion_tokens":800,
+                **({"reasoning_effort":"low"} if model.startswith("openai/gpt-oss-") else {}),
                 "messages":[{"role":"system","content":instruction},{"role":"user","content":text}],
                 "response_format":{"type":"json_object"}})
             data=res.raise_for_status().json()

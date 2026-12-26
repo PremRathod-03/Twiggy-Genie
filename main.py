@@ -11,6 +11,8 @@ from pydantic import BaseModel, Field
 import commerce as c
 
 origin=os.getenv("PUBLIC_ORIGIN","").rstrip("/")
+if not origin and os.getenv("RENDER_EXTERNAL_URL"):
+    origin=os.environ["RENDER_EXTERNAL_URL"].rstrip("/")
 allowed=["http://localhost:*","http://127.0.0.1:*"]+([origin] if origin else [])
 sdk=FastMCP("Twiggy",stateless_http=True,json_response=True,streamable_http_path="/mcp",
             transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=True,
