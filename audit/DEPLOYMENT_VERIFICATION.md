@@ -1,5 +1,7 @@
 # Deployment verification
 
+> Release update, 27 December 2026. [Independent demo](https://twiggy-genie-live-hu1x.onrender.com/) at 717017f passed readiness, eight-tool MCP and desktop/mobile checks with local rules. The earlier hold below concerns the original service. Free SQLite storage remains ephemeral.
+
 **Hold deployment.** [Public site](https://twiggy-genie-p5z7.onrender.com/) · [GitHub repository](https://github.com/PremRathod-03/Twiggy-Genie) · [Storage procedure](DATABASE_PERSISTENCE.md)
 
 The recorded public repository creation date is 26 December 2026. Local branch main was checkpointed at 6df5bd3. Remote main was 2e9dbba at inspection. The hosted JavaScript matched cd565e3. SHA-256 of the public /app.js was c0d96dd602cccc2d1b0b51e01c9e24be3fed8c544e5dc382d1d0b82a3d384399. The corrected local file was 8a671549f1394b9d2e35d2f6e27579c79660071222d1d1df1fb91b255b969435. A checksum identifies the asset only. No corrected revision was pushed or deployed.

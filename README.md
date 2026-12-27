@@ -1,21 +1,25 @@
 # Twiggy Genie
 
-[Open the live demo](https://twiggy-genie-p5z7.onrender.com/) · [Readiness check](https://twiggy-genie-p5z7.onrender.com/ready) · [MCP endpoint](https://twiggy-genie-p5z7.onrender.com/mcp)
+[Open the live demo](https://twiggy-genie-live-hu1x.onrender.com/) · [Readiness check](https://twiggy-genie-live-hu1x.onrender.com/ready) · [MCP endpoint](https://twiggy-genie-live-hu1x.onrender.com/mcp)
 
-Use synthetic details only. This simulator does not process real payments or deliveries.
+**Public release 717017f** runs on an independent Render Free service with deterministic English and Hinglish ordering. Groq is optional and disabled on this deployment. Earlier audit holds apply to the original service. Use synthetic details only. This simulator does not process real payments or deliveries.
 
 Allow about a minute for the first visit after inactivity. Choose the fresh demo, select the spicy meal suggestion, review the basket and approve the preview. Open Orders to cancel before preparation. The free service can reset sessions and orders on restart.
 
-For external clients, use Streamable HTTP at `https://twiggy-genie-p5z7.onrender.com/mcp`. Obtain an isolated bearer token with the example below using the public origin in place of localhost.
+For external clients, use Streamable HTTP at `https://twiggy-genie-live-hu1x.onrender.com/mcp`. Obtain an isolated bearer token with the example below using the public origin in place of localhost.
 
 
-A local food-ordering simulator for the supplied six-city dataset. No real purchases. Python 3.12 recommended. The web app, REST API and MCP endpoint run together in a single container.
+The simulator covers 120 restaurants and 3,000 dishes across six cities. Python 3.12 recommended. The web app, REST API and MCP endpoint run together in a single container.
 
 ## Browsing and checkout
 
 Explore lists open restaurants with eligible dishes. Use View menu to inspect listed ingredients and restrictions. A basket belongs to one restaurant. Adding a dish elsewhere offers a choice to keep the current basket, return to its menu or start a new basket. For chat discovery, try “show me spicy options” followed by “add the second one”. Review the current basket before approving. Messages display progressively after the controller builds the answer. The optional model proposes filters and ranking, while MCP tools perform commerce actions.
 
-## Start on macOS
+## Quick start
+
+With uv installed, run `make dev` from the repository root and open http://127.0.0.1:8765.
+
+### macOS launcher
 
 Extract the Twiggy-Genie folder under ~/Documents/Projects. From Terminal run
 

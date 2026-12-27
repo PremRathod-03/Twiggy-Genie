@@ -1,5 +1,7 @@
 # Final engineering correction
 
+> Release update, 27 December 2026. [Independent demo](https://twiggy-genie-live-hu1x.onrender.com/) at 717017f passed readiness, eight-tool MCP and desktop/mobile checks with local rules. The earlier hold below concerns the original service. Free SQLite storage remains ephemeral.
+
 **Local release checks passed. Public submission remains blocked.** The original audit checkpoint is 6df5bd3. The recorded pre-change status is in audit/baseline/pre-engineering.txt. The existing application, shared commerce layer, token response and eight-tool SDK contract were preserved. No application data or credentials were published.
 
 ## Changes and evidence
