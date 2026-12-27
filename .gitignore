@@ -12,3 +12,8 @@ data/
 
 evals/*.csv
 evals/*.json
+
+# Local audit captures contain synthetic sessions and catalogue examples
+audit/screenshots/
+audit/evidence/
+audit/baseline/

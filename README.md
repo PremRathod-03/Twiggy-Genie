@@ -9,6 +9,10 @@ For external clients, use Streamable HTTP at `https://twiggy-genie-p5z7.onrender
 
 A local food-ordering simulator for the supplied six-city dataset. No real purchases. Python 3.12 recommended. The web app, REST API and MCP endpoint run together in a single container.
 
+## Browsing and checkout
+
+Explore lists open restaurants with eligible dishes. Use View menu to inspect listed ingredients and restrictions. A basket belongs to one restaurant. Adding a dish elsewhere offers a choice to keep the current basket, return to its menu or start a new basket. For chat discovery, try “show me spicy options” followed by “add the second one”. Review the current basket before approving. Messages display progressively after the controller builds the answer. The optional model proposes filters and ranking, while MCP tools perform commerce actions.
+
 ## Start on macOS
 
 Extract the Twiggy-Genie folder under ~/Documents/Projects. From Terminal run
@@ -16,7 +20,7 @@ Extract the Twiggy-Genie folder under ~/Documents/Projects. From Terminal run
     cd ~/Documents/Projects/Twiggy-Genie
     sh start.command
 
-Requires uv and internet on first installation. Open http://127.0.0.1:8765. Choose **Try a fresh demo** for an isolated account or create an account with an email and a password of at least 10 characters. Demo credentials are random and temporary. Use Preferences to change city, address, diet, exclusions or budget. Saving a profile clears the basket. The address label uses a city pin unless explicit coordinates are supplied via API.
+Requires uv and internet on first installation. Open http://127.0.0.1:8765. Choose **Try a fresh demo** for an isolated account or create an account with an email and a password of at least 10 characters. Demo credentials are random and temporary. Use Preferences to change city, address, diet, exclusions or budget. Compatible edits preserve the basket. Incompatible changes require confirmation to clear it. The address label uses a city pin unless explicit coordinates are supplied via API.
 
 The dataset and per-case traces stay outside Git. Git ignores data/. In a clean clone run `make bootstrap` to download and verify the supplied ZIP, or `uv run python seed.py /path/to/original.zip`. No credentials are needed for the local rules engine.
 

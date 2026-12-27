@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 import commerce as c
 
 origin=os.getenv("PUBLIC_ORIGIN","").rstrip("/")
@@ -84,6 +84,14 @@ def fresh(p:c.Profile):
 
 class Account(BaseModel):
     email:str=Field(min_length=4,max_length=180)
+    @field_validator("email")
+    @classmethod
+    def valid_email(cls,value):
+        import re
+        value=value.strip().lower()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+",value):
+            raise ValueError("Enter a valid email")
+        return value
     password:str=Field(min_length=10,max_length=200)
     profile:c.Profile|None=None
 
@@ -127,17 +135,32 @@ def revoke(request:Request):
 
 @app.get("/api/profile")
 def profile():
-    with c.transaction() as db: return c.user(db)["profile"]
-
-@app.patch("/api/profile")
-def update(changes:dict):
     with c.transaction() as db:
         u=c.user(db)
+        return dict(u["profile"],email=u["email"])
+
+@app.patch("/api/profile")
+def update(changes:dict,clear_version:int|None=None):
+    with c.transaction() as db:
+        u=c.user(db)
+        changes.pop("email",None)
+        if changes.get("city",u["profile"]["city"])!=u["profile"]["city"]:
+            changes.setdefault("lat",None)
+            changes.setdefault("lng",None)
         try: p=c.Profile(**(u["profile"]|changes))
         except ValueError: raise HTTPException(422,"Check profile fields")
+        if p.model_dump()==u["profile"]: return p
+        u["profile"]=p.model_dump()
+        try:
+            c.view(u)
+        except c.Rule:
+            c.require(clear_version is not None,"PROFILE_CONFLICT")
+            c.require(clear_version==u["version"],"STALE_CART")
+            u["cart"]={}
+            u["limits"]={}
         c.invalidate(db)
-        db.execute("UPDATE users SET profile=?,cart='{}',limits='{}',version=version+1 WHERE id=?",
-                   (p.model_dump_json(),u["id"]))
+        db.execute("UPDATE users SET profile=?,cart=?,limits=?,version=version+1 WHERE id=?",
+                   (p.model_dump_json(),json.dumps(u["cart"]),json.dumps(u["limits"]),u["id"]))
         return p
 
 @app.get("/api/orders")
@@ -146,11 +169,11 @@ def history():
         return [c.order(db,r[0]) for r in db.execute("SELECT id FROM orders WHERE uid=? ORDER BY created DESC LIMIT 30",(c.principal.get(),))]
 
 @app.get("/api/orders/{order_id}/events")
-async def events(order_id:str):
+async def events(order_id:str,request:Request):
     c.track_order(order_id)
     async def stream():
         last=None
-        while True:
+        while c.identify(request.state.token)==c.principal.get():
             o=c.track_order(order_id)
             if o.status!=last:
                 yield f"data: {o.model_dump_json()}\n\n"
@@ -168,7 +191,7 @@ app.post("/api/orders/{order_id}/cancel")(c.cancel_order)
 class Edit(BaseModel):
     dish_id:str
     quantity:c.StrictInt=1
-    operation:c.Literal["add","set","replace","remove"]="add"
+    operation:c.Literal["add","set","replace","remove","switch","clear"]="add"
     replace_dish_id:str=""
     expected_cart_version:int|None=None
 

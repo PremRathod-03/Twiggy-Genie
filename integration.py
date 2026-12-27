@@ -25,7 +25,11 @@ def check():
         assert h.get("/api/cart").json()["items"][0]["id"]=="D0623"
         turn("no")
         assert "place_order" not in turn("yes")
-        assert h.patch("/api/profile",json={"budget":3000,"city":"Hyderabad"}).is_success
+        changes={"budget":3000,"city":"Hyderabad"}
+        assert h.patch("/api/profile",json=changes).status_code==409
+        current=h.get("/api/cart").json()
+        assert current["items"][0]["id"]=="D0623"
+        assert h.patch("/api/profile",params={"clear_version":current["version"]},json=changes).is_success
         turn("order 10 paneer biryanis")
         assert "place_order" not in turn("yes")
         assert not h.get("/api/orders").json()

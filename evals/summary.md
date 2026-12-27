@@ -4,7 +4,7 @@
 - Conservative 34/40 (six unavailable or ambiguous fixtures receive no credit)
 - Flagged cases 0
 - Mean tool calls 3.38 including approval
-- First reply seconds mean 0.263, median 0.277, p95 0.336
+- First reply seconds mean 0.260, median 0.278, p95 0.333
 - Groq extractions 0/40
 - Model spend $0 (local rules)
 

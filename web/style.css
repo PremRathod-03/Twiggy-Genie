@@ -11,7 +11,7 @@ button:hover{border-color:#c44917;color:#b04316}
 button:disabled{opacity:.5;cursor:wait}
 .primary,.primary:hover{background:#c44917;color:white;border-color:transparent}
 nav button{border-color:transparent}
-#home,#count{background:#f9e8db;color:#aa4117;border-radius:14px;padding:9px 16px}
+nav [aria-current=page],#count{background:#f9e8db;color:#aa4117;border-radius:14px;padding:9px 16px}
 main{max-width:1320px;margin:auto;display:grid;grid-template-columns:minmax(0,1fr) 350px;gap:4vw;padding:4vh 5vw}
 section{height:79dvh;display:flex;flex-direction:column;min-width:0}
 #feed{overflow:auto;flex:1;padding:0 5px 18px}
@@ -41,3 +41,19 @@ label{display:grid;gap:6px;font-size:14px;margin-bottom:13px}
 #notice:empty{display:none}
 @media(max-width:800px){main{grid-template-columns:1fr;padding:14px}header{flex-wrap:wrap;padding:10px 14px}nav{order:3;width:100%}section{height:65dvh}aside{max-height:none}#welcome{margin:12px 0}h1{font-size:46px}button{padding:10px}#ask{gap:4px}}
 @media(max-width:460px){#ask input{padding:6px;font-size:14px}#ask{padding:6px}#ask button{padding:8px}#ask .primary{padding:5px 10px}}
+
+[hidden],#jump{display:none!important}
+#browse,#history{overflow:auto;flex:1;padding:0 6px}
+#filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+#filters>*{flex:1 1 110px;font-size:14px;padding:9px}
+#filters #search{flex-basis:100%}
+#filters label{display:flex;align-items:center;margin:0}
+#results:has(.merchant){display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr))}
+.merchant{border:1px solid #dedfd6;padding:16px;background:white;border-radius:16px;margin-bottom:8px}
+.merchant p{margin:6px 0;font-size:14px}
+#ask[aria-busy=true] .primary{opacity:.5}
+#notice{z-index:5;max-width:92vw}
+#switch button{margin:4px}
+#basket .card button{padding:9px 13px}
+#tracking{margin-top:14px;font-weight:bold;color:#346442}
+@media(max-width:800px){#jump{display:block!important}nav{gap:1px}nav button,nav [aria-current=page]{padding:8px}section{height:68dvh}}

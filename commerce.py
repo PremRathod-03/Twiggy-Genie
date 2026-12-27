@@ -51,9 +51,13 @@ class Limits(BaseModel):
 
 class Profile(BaseModel):
     model_config=ConfigDict(extra="forbid")
-    name:str="Guest"
+    name:str=Field("Guest",min_length=1,max_length=80)
     city:str
-    address:str="City centre"
+    address:str=Field("City centre",min_length=1,max_length=250)
+    @field_validator("name","address",mode="before")
+    @classmethod
+    def trim(cls,v):
+        return v.strip() if isinstance(v,str) else v
     lat:float|None=Field(None,ge=-90,le=90)
     lng:float|None=Field(None,ge=-180,le=180)
     budget:StrictInt=Field(500,gt=0,le=1000000)
@@ -243,7 +247,7 @@ def view_cart()->Cart:
     """Read the current user's basket."""
     with transaction() as db: return Cart(**view(user(db)))
 
-def add_to_cart(dish_id:str,quantity:StrictInt=1,operation:Literal["add","set","replace","remove"]="add",
+def add_to_cart(dish_id:str,quantity:StrictInt=1,operation:Literal["add","set","replace","remove","switch","clear","pair"]="add",
                 replace_dish_id:str="",expected_cart_version:int|None=None,constraints:Limits|None=None)->Cart:
     """Add, set, remove or atomically replace a line. A replacement specifies the old replace_dish_id."""
     require(dish_id in D,"DISH_NOT_FOUND")
@@ -252,10 +256,21 @@ def add_to_cart(dish_id:str,quantity:StrictInt=1,operation:Literal["add","set","
         u=user(db)
         require(expected_cart_version in (None,u["version"]),"STALE_CART")
         cart=u["cart"]
+        if operation in ("switch","clear","pair"):
+            require(expected_cart_version is not None,"STALE_CART")
+        if operation in ("switch","clear"):
+            cart.clear()
+            u["limits"]={}
+        if operation=="pair":
+            require(replace_dish_id in D and dish_id!=replace_dish_id,"DISH_NOT_FOUND")
+            cart[replace_dish_id]=cart.get(replace_dish_id,0)+quantity
+            require(cart[replace_dish_id]<=50,"INVALID_QUANTITY")
         if operation=="replace":
             require(replace_dish_id in cart,"LINE_NOT_FOUND")
             del cart[replace_dish_id]
-        if operation=="remove":
+        if operation=="clear":
+            pass
+        elif operation=="remove":
             require(dish_id in cart,"LINE_NOT_FOUND")
             del cart[dish_id]
         else:

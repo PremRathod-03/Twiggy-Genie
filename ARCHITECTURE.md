@@ -30,7 +30,7 @@ users stores a scrypt password verifier, profile, cart map by dish ID, monotonic
 
 ### Transaction invariants
 
-Every commerce request takes its identity from request context. A SQLite BEGIN IMMEDIATE transaction serializes competing changes, including reads for simplicity. A failed edit rolls back before any invalidation. A successful edit deletes active previews and clears pending consent. A profile save clears the basket. Placement checks current eligibility, stage, expiry, owner and a fresh snapshot, then inserts an order, consumes the preview and empties the basket in one transaction. This prevents duplicate orders even if two tasks race. Network retries after a lost receipt require checking history.
+Every commerce request takes its identity from request context. A SQLite BEGIN IMMEDIATE transaction serializes competing changes, including reads for simplicity. A failed edit rolls back before any invalidation. A successful edit deletes active previews and clears pending consent. A changed profile invalidates consent. Incompatible changes require a second request with the reviewed cart version. The switch and pair operations validate the candidate basket inside the same transaction as the edit. Placement checks current eligibility, stage, expiry, owner and a fresh snapshot, then inserts an order, consumes the preview and empties the basket in one transaction. This prevents duplicate orders even if two tasks race. Network retries after a lost receipt require checking history.
 
 ### Search
 

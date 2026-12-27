@@ -10,7 +10,11 @@ function el(parent,tag,text='',cls=''){
 }
 function button(parent,title,action,{allowDuringChat=false}={}){
   const b=el(parent,'button',title)
-  b.onclick=async()=>{if(!busy||allowDuringChat) await action(b)}
+  b.onclick=async()=>{
+    if(busy&&!allowDuringChat)return
+    b.disabled=true
+    try{await action(b)}catch(err){warn(err.message)}finally{b.disabled=false}
+  }
   return b
 }
 function bubble(text='',mine=false){
@@ -26,10 +30,20 @@ function warn(msg){
   timer=setTimeout(()=>$('notice').textContent='',4500)
 }
 window.onunhandledrejection=e=>warn(e.reason.message)
+function handleForm(form,submit){
+  let saving=false
+  form.onsubmit=async e=>{
+    e.preventDefault()
+    if(saving)return
+    saving=true
+    try{await submit(e)}catch(err){warn(err.message)}finally{saving=false}
+  }
+}
 async function api(path,body,method=body?'POST':'GET'){
   const r=await fetch('/api/'+path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
   const x=await r.json()
-  if(!r.ok)throw Error(x.error|| (typeof x.detail==='string'?x.detail:'Check the entered values'))
+  if(r.status===401 && !path.startsWith('auth/')&&!login.open&&$('location').textContent) location.reload()
+  if(!r.ok)throw Error(reasons[x.error]||(typeof x.detail==='string'?x.detail:r.status===422?'Check your details and listed allergens.':r.status===429?'Too many attempts. Try again in a minute.':'Could not update. Check your basket and retry.'))
   return x
 }
 function card(parent,x){
@@ -40,31 +54,30 @@ function card(parent,x){
   return div
 }
 async function refresh(){
-  const cart=await api('cart')
+  cart=await api('cart')
   basket.replaceChildren()
   $('count').textContent=cart.items.reduce((n,x)=>n+x.quantity,0)
-  async function edit(x,n,op){
-    await api('cart/items',{dish_id:x.id,quantity:Math.max(n,1),operation:op,expected_cart_version:cart.version})
-    await refresh()
-  }
+  if(!browse.hidden) await loadExplore()
+  if(cart.items.length)el(basket,'strong',cart.items[0].restaurant)
   if(!cart.items.length) el(basket,'p','Your picks will appear here. No order goes through without your approval.')
   for(const x of cart.items){
     const box=card(basket,x)
-    button(box,'−',()=>edit(x,x.quantity-1,x.quantity===1?'remove':'set'))
-    el(box,'strong',' '+x.quantity+' ')
-    button(box,'+',()=>edit(x,x.quantity+1,'set'))
-    button(box,'Remove',()=>edit(x,1,'remove'))
+    el(box,'p','Subtotal ₹'+x.line_total)
+    controls(box,x)
   }
   el(basket,'hr')
-  el(basket,'strong','Total ₹'+cart.total+' / ₹'+cart.budget)
+  el(basket,'strong','Total ₹'+cart.total+' / ₹'+cart.budget+' · ₹'+cart.remaining+' left')
   if(cart.items.length){
     el(basket,'p',cart.eta_minutes+' min · '+cart.address)
-    button(basket,'Review order',()=>send('preview')).className='primary'
+    button(basket,'Clear basket',()=>{if(confirm('Remove every dish?'))return change(cart.items[0],'clear')})
+    button(basket,'Review order',()=>{go('home');return send('preview')}).className='primary'
   }
 }
 async function start(){
   const p=await api('profile')
   login.close()
+  $('email').textContent=p.email?.endsWith('@demo.invalid')?'Demo account':p.email
+  $('account').reset()
   $('location').textContent=p.city+' · '+p.diet+' · '+(p.allergens.length?'Excludes '+p.allergens.join(', '):'No exclusions')
   for(const x of $('profile').elements) if(x.name) x.value=p[x.name]
   await refresh()
@@ -78,13 +91,17 @@ function watch(id){
     const o=JSON.parse(e.data)
     const label='₹'+o.total+' · '+o.status.replaceAll('_',' ')
     $('tracking').textContent=label
-    bubble(label)
+    if($('tracking').dataset.event!==id+o.status)bubble(label)
+    $('tracking').dataset.event=id+o.status
+    if(!historyView.hidden)showOrders().catch(err=>warn(err.message))
     if(['CANCELLED','DELIVERED'].includes(o.status))stream.close()
   }
 }
 async function send(text,approval_ref){
   if(busy||!text.trim())return
   busy=true
+  $('ask').setAttribute('aria-busy','true')
+  $('ask').querySelector('.primary').disabled=true
   $('text').value=''
   $('welcome').hidden=true
   bubble(text,true)
@@ -94,7 +111,8 @@ async function send(text,approval_ref){
   let ref
   try{
     const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,approval_ref})})
-    if(!r.ok) throw Error('Please sign in again')
+    if(r.status===401) return location.reload()
+    if(!r.ok) throw Error('Please try again in a minute.')
     let buffer=''
     for await(const chunk of r.body.pipeThrough(new TextDecoderStream())){
       buffer+=chunk
@@ -109,52 +127,186 @@ async function send(text,approval_ref){
         feed.scrollTop=feed.scrollHeight
       }
     }
+    if(!box.textContent.trim())throw Error('Interrupted')
     if(ref){
-      const row=el(box,'div')
+      const row=el(box,'div','','approval')
       button(row,'Yes',()=>{row.remove();return send('yes',ref)}).className='primary'
-      button(row,'No',()=>{row.remove();return send('no')})
+      button(row,'No',()=>{row.remove();return send('no',ref)})
     }
     await refresh()
     feed.scrollTop=feed.scrollHeight
-  }finally{busy=false}
+  }catch(err){
+    box.textContent='Connection interrupted. Review your basket and orders before retrying.'
+    await refresh()
+  }finally{
+    busy=false
+    $('ask').removeAttribute('aria-busy')
+    $('ask').querySelector('.primary').disabled=false
+  }
 }
 $('ask').onsubmit=e=>{e.preventDefault();send($('text').value)}
 document.querySelectorAll('.suggestions button').forEach(b=>b.onclick=()=>send(b.textContent))
-$('home').onclick=()=>$('text').focus()
-$('explore').onclick=async()=>{
-  $('welcome').hidden=true
-  const box=bubble('Nearby picks')
-  for(const x of (await api('restaurants?limit=12')).matches){
-    button(card(box,x),'Add to cart',async()=>{await api('cart/items',{dish_id:x.id});await refresh();warn('Basket updated')})
-  }
-  box.scrollIntoView()
+let cart, menuId, catalogue, loadNumber=0
+const browse=$('browse'), results=$('results'), historyView=$('history')
+const reasons={
+  RESTAURANT_CLOSED:'Closed now', DIET_CONFLICT:'Outside your diet',
+  ALLERGEN_CONFLICT:'Contains an excluded allergen', ETA_EXCEEDED:'Outside your time limit',
+  BUDGET_EXCEEDED:'Over your budget', MIXED_RESTAURANT_CART:'Choose a single restaurant',
+  STALE_CART:'Your basket changed. Review it and try again.',
+  CANCELLATION_NOT_ALLOWED:'Preparation has started. You can still track this order.',
+  PROFILE_CONFLICT:'These preferences conflict with the basket.',
+  INVALID_QUANTITY:'Choose between 1 and 50 portions.'
 }
-$('orders').onclick=async()=>{
+function navigate(view){
+  feed.hidden=view!=='home'
+  $('ask').hidden=feed.hidden
+  browse.hidden=view!=='explore'
+  historyView.hidden=view!=='orders'
+  for(const id of ['home','explore','orders']) $(id).setAttribute('aria-current',id===view?'page':'false')
+  if(view==='home') $('text').focus()
+  if(view==='explore') loadExplore().catch(e=>warn(e.message))
+  if(view==='orders') showOrders().catch(e=>warn(e.message))
+}
+function go(view){
+  if(location.hash!=='#'+view) history.pushState(null,'','#'+view)
+  navigate(view)
+}
+window.onpopstate=()=>navigate(['orders','explore'].includes(location.hash.slice(1))?location.hash.slice(1):'home')
+for(const id of ['home','explore','orders']) $(id).onclick=()=>go(id)
+
+async function change(x,operation='add',quantity=1,version=cart.version){
+  const first=cart.items[0]
+  if(operation==='add' && first && first.restaurant_id!==x.restaurant_id){
+    $('decision').textContent='Replace your basket from '+first.restaurant+' with '+x.name+' (₹'+x.price+') from '+x.restaurant+'?'
+    $('keep').onclick=()=>$('switch').close()
+    $('current').onclick=()=>{
+      $('switch').close()
+      HTMLFormElement.prototype.reset.call($('filters'))
+      menuId=first.restaurant_id
+      go('explore')
+    }
+    $('replace').onclick=async()=>{
+      $('switch').close()
+      await change(x,'switch',1,version)
+    }
+    $('switch').showModal()
+    return
+  }
+  const current=cart.items.find(y=>y.id===x.id)
+  const cost=x.price*(operation==='add'?quantity:operation==='set'?quantity-current.quantity:0)
+  if(cost>cart.remaining){
+    warn('₹'+cart.total+' + ₹'+cost+' is ₹'+(cost-cart.remaining)+' over ₹'+cart.budget+'. Basket unchanged. Choose up to ₹'+cart.remaining+'.')
+    return
+  }
+  try{
+    await api('cart/items',{dish_id:x.id,quantity,operation,expected_cart_version:version})
+    document.querySelectorAll('.approval').forEach(row=>row.remove())
+    await refresh()
+    if(operation==='add'||operation==='switch') warn('Added '+x.name)
+  }catch(err){
+    await refresh()
+    warn(err.message)
+  }
+}
+function controls(box,x){
+  const line=cart.items.find(y=>y.id===x.id)
+  const version=cart.version
+  if(!line){
+    button(box,'Add to basket',()=>change(x,'add',1,version)).className='primary'
+    return
+  }
+  button(box,'−',()=>change(line,line.quantity===1?'remove':'set',Math.max(1,line.quantity-1),version)).ariaLabel='Decrease '+x.name
+  el(box,'strong',' '+line.quantity+' ')
+  button(box,'+',()=>change(line,'set',line.quantity+1,version)).ariaLabel='Increase '+x.name
+  button(box,'Remove',()=>change(line,'remove',1,version))
+}
+async function loadExplore(){
+  const ticket=++loadNumber
+  results.textContent='Finding restaurants…'
+  const data=await api('restaurants?limit=500')
+  if(ticket!==loadNumber)return
+  catalogue=data
+  const cuisine=$('cuisine'), selected=cuisine.value
+  cuisine.replaceChildren(new Option('All cuisines',''))
+  for(const value of [...new Set(data.restaurants.map(r=>r.cuisine))].sort()) cuisine.add(new Option(value,value))
+  cuisine.value=selected
+  await renderBrowse()
+}
+async function renderBrowse(){
+  if(!catalogue)return
+  const ticket=++loadNumber
+  const term=$('search').value.trim().toLowerCase()
+  const matches=x=>!term||[x.name,x.restaurant,x.id].some(v=>v.toLowerCase().includes(term))
+  const fits=x=>x.price<=Number($('price').value||Infinity)&&x.eta_minutes<=Number($('eta').value||Infinity)&&(!$('veg').checked||x.veg_type==='veg')
+  results.replaceChildren()
+  if(menuId){
+    const menu=await api('restaurants/'+menuId+'/menu')
+    if(ticket!==loadNumber)return
+    button(results,'← Restaurants',()=>{menuId=null;renderBrowse()})
+    el(results,'h2',menu.restaurant.name+' · '+menu.restaurant.cuisine)
+    const dishes=menu.dishes.filter(x=>matches(x)&&fits(x))
+    if(!dishes.length) el(results,'p','No dishes match. Clear filters to see the full menu.')
+    for(const x of dishes){
+      const box=card(results,x)
+      box.dataset.dish=x.id
+      if(!x.eligible||x.price>cart.budget) el(box,'small',reasons[x.reason]||'Over budget')
+      else controls(box,x)
+    }
+    return
+  }
+  for(const r of catalogue.restaurants){
+    const rows=catalogue.matches.filter(x=>x.restaurant_id===r.id&&matches(x)&&fits(x))
+    if(!rows.length||r.rating<Number($('rating').value)||($('cuisine').value&&r.cuisine!==$('cuisine').value))continue
+    const box=el(results,'article','','merchant')
+    box.dataset.restaurant=r.id
+    el(box,'strong',r.name)
+    el(box,'p',r.cuisine+' · ★ '+r.rating+' · Open')
+    el(box,'p',rows[0].eta_minutes+' min and up · From ₹'+Math.min(...rows.map(x=>x.price)))
+    if(cart.items[0]?.restaurant_id===r.id)el(box,'small','Current basket · ')
+    button(box,'View menu',()=>{menuId=r.id;return renderBrowse()})
+  }
+  if(!results.children.length) el(results,'p','No matching open restaurants. Clear filters or review Preferences.')
+}
+$('filters').onsubmit=e=>e.preventDefault()
+$('filters').oninput=()=>{menuId=null;renderBrowse()}
+$('reset').onclick=()=>{HTMLFormElement.prototype.reset.call($('filters'));menuId=null;renderBrowse()}
+async function showOrders(){
   const orders=await api('orders')
-  const box=bubble(orders.length?'Recent orders':'No orders yet.')
+  historyView.replaceChildren()
+  el(historyView,'h2',orders.length?'Recent orders':'No orders yet')
   for(const o of orders){
-    const line=el(box,'p',o.cart.items.map(x=>x.name).join(', ')+' · ₹'+o.total+' · '+o.status)
-    if(['PLACED','ACCEPTED'].includes(o.status))button(line,'Cancel order',async b=>{
-      await api('orders/'+o.order_id+'/cancel',{});b.textContent='Cancelled';b.disabled=true
+    const line=el(historyView,'article','','merchant')
+    el(line,'strong',o.cart.items[0].restaurant+' · ₹'+o.total)
+    el(line,'p',o.cart.items.map(x=>x.quantity+' × '+x.name).join(', '))
+    el(line,'p',o.events.map(e=>e.status.replaceAll('_',' ')+' '+new Date(e.at*1000).toLocaleTimeString()).join(' → '))
+    if(['PLACED','ACCEPTED'].includes(o.status))button(line,'Cancel order',async()=>{
+      await api('orders/'+o.order_id+'/cancel',{})
+      await showOrders()
     },{allowDuringChat:true})
   }
-  box.scrollIntoView()
 }
+
+$('jump').onclick=()=>$('cart').scrollIntoView()
+settings.onclose=()=>{$('secret').textContent=''}
 $('prefs').onclick=()=>settings.showModal()
-$('profile').onsubmit=async e=>{
-  e.preventDefault()
+handleForm($('profile'),async e=>{
   const v=Object.fromEntries(new FormData(e.target))
   v.allergens=v.allergens.split(',').map(s=>s.trim()).filter(Boolean)
   v.budget=Number(v.budget)
-  await api('profile',v,'PATCH')
+  try{await api('profile',v,'PATCH')}
+  catch(err){
+    if(err.message!==reasons.PROFILE_CONFLICT)return warn(err.message)
+    if(!confirm('Your current dishes conflict with these preferences. Clear the basket and save?'))return
+    await api('profile?clear_version='+cart.version,v,'PATCH')
+  }
+  menuId=null
   settings.close()
   await start()
-}
-$('account').onsubmit=async e=>{
-  e.preventDefault()
+})
+handleForm($('account'),async e=>{
   await api('auth/'+e.submitter.value,Object.fromEntries(new FormData(e.target)))
   await start()
-}
+})
 $('token').onclick=async()=>$('secret').textContent=(await api('tokens',{})).token
 $('revoke').onclick=async()=>{await api('tokens',undefined,'DELETE');$('secret').textContent='Other sessions revoked'}
 $('logout').onclick=async()=>{await api('auth/logout',{});location.reload()}
@@ -169,10 +321,11 @@ else $('voice').onclick=()=>{
   const recognition=new Voice()
   recognition.lang='en-IN'
   recognition.onresult=e=>$('text').value=e.results[0][0].transcript
+  recognition.onerror=()=>warn('Voice input unavailable. Type your message instead.')
   recognition.start()
 }
 login.oncancel=e=>e.preventDefault()
-start().catch(()=>login.showModal())
+start().then(()=>window.onpopstate()).catch(()=>login.showModal())
 if('speechSynthesis' in window){
   const speak=button($('ask'),'Read',()=>{
     speechSynthesis.cancel()
