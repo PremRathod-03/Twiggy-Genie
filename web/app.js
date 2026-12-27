@@ -23,6 +23,8 @@ function bubble(text='',mine=false){
   return box
 }
 function warn(msg){
+  if(!msg||/fetch|load failed|network|JSON|unexpected|undefined|timeout|^[A-Z_]+$/i.test(msg))
+    msg='Connection interrupted. Check your basket and Orders before retrying.'
   const box=document.querySelector('dialog[open]')||document.body
   box.append($('notice'))
   $('notice').textContent=msg
@@ -53,11 +55,12 @@ function card(parent,x){
   el(div,'p',x.veg_type+(x.jain_friendly?' · Jain':'')+' · Spice '+x.spice_level+'/5 · '+(x.allergens.join(', ')||'No listed allergens'))
   return div
 }
-async function refresh(){
-  cart=await api('cart')
+async function refresh(snapshot){
+  const next=snapshot||await api('cart')
+  if(cart&&next.version<cart.version)return
+  cart=next
   basket.replaceChildren()
   $('count').textContent=cart.items.reduce((n,x)=>n+x.quantity,0)
-  if(!browse.hidden) await loadExplore()
   if(cart.items.length)el(basket,'strong',cart.items[0].restaurant)
   if(!cart.items.length) el(basket,'p','Your picks will appear here. No order goes through without your approval.')
   for(const x of cart.items){
@@ -72,8 +75,10 @@ async function refresh(){
     button(basket,'Clear basket',()=>{if(confirm('Remove every dish?'))return change(cart.items[0],'clear')})
     button(basket,'Review order',()=>{go('home');return send('preview')}).className='primary'
   }
+  if(!browse.hidden)await loadExplore()
 }
 async function start(){
+  cart=null
   const p=await api('profile')
   login.close()
   $('email').textContent=p.email?.endsWith('@demo.invalid')?'Demo account':p.email
@@ -242,7 +247,23 @@ async function renderBrowse(){
   if(menuId){
     const menu=await api('restaurants/'+menuId+'/menu')
     if(ticket!==loadNumber)return
-    button(results,'← Restaurants',()=>{menuId=null;renderBrowse()})
+    const nav=el(results,'div','','menuNav')
+    button(nav,'← Restaurants',()=>{menuId=null;renderBrowse();browse.scrollTop=0})
+    const find=el(nav,'input')
+    find.type='search'
+    find.placeholder='Search this menu'
+    find.setAttribute('aria-label',find.placeholder)
+    const count=el(nav,'small')
+    count.setAttribute('role','status')
+    find.oninput=()=>{
+      let n=0
+      for(const box of results.querySelectorAll('.card')){
+        box.hidden=!box.querySelector('strong').textContent.toLowerCase().includes(find.value.trim().toLowerCase())
+        if(!box.hidden)n++
+      }
+      count.textContent=n+' found'
+      browse.scrollTop=0
+    }
     el(results,'h2',menu.restaurant.name+' · '+menu.restaurant.cuisine)
     const dishes=menu.dishes.filter(x=>matches(x)&&fits(x))
     if(!dishes.length) el(results,'p','No dishes match. Clear filters to see the full menu.')
@@ -270,8 +291,13 @@ async function renderBrowse(){
 $('filters').onsubmit=e=>e.preventDefault()
 $('filters').oninput=()=>{menuId=null;renderBrowse()}
 $('reset').onclick=()=>{HTMLFormElement.prototype.reset.call($('filters'));menuId=null;renderBrowse()}
+let orderTicket=0,historyKey=''
 async function showOrders(){
+  const ticket=++orderTicket
   const orders=await api('orders')
+  const key=JSON.stringify(orders.map(o=>[o.order_id,o.status]))
+  if(ticket!==orderTicket||key===historyKey)return
+  historyKey=key
   historyView.replaceChildren()
   el(historyView,'h2',orders.length?'Recent orders':'No orders yet')
   for(const o of orders){
@@ -286,7 +312,29 @@ async function showOrders(){
   }
 }
 
-$('jump').onclick=()=>$('cart').scrollIntoView()
+$('jump').onclick=()=>$('cart').focus()
+let syncing=false,offline=false
+async function syncViews(){
+  if(syncing||busy||document.hidden||login.open||!cart)return
+  syncing=true
+  try{
+    const next=await api('cart')
+    if(!busy&&next.version>cart.version){
+      document.querySelectorAll('.approval').forEach(row=>row.remove())
+      await refresh(next)
+      warn('Basket updated elsewhere. Review the latest quantities.')
+    }
+    if(!historyView.hidden)await showOrders()
+    offline=false
+  }catch{
+    if(!offline)warn('Connection interrupted. Reconnecting automatically.')
+    offline=true
+  }finally{syncing=false}
+}
+setInterval(syncViews,4000)
+window.addEventListener('focus',syncViews)
+window.addEventListener('online',syncViews)
+document.addEventListener('visibilitychange',syncViews)
 settings.onclose=()=>{$('secret').textContent=''}
 $('prefs').onclick=()=>settings.showModal()
 handleForm($('profile'),async e=>{
@@ -317,20 +365,40 @@ $('demo').onclick=async()=>{
 }
 const Voice=window.SpeechRecognition||window.webkitSpeechRecognition
 if(!Voice)$('voice').hidden=true
-else $('voice').onclick=()=>{
+let listening
+if(Voice)$('voice').onclick=()=>{
+  if(listening){listening.stop();return}
+  window.speechSynthesis?.cancel()
   const recognition=new Voice()
   recognition.lang='en-IN'
-  recognition.onresult=e=>$('text').value=e.results[0][0].transcript
+  recognition.onresult=e=>{
+    $('text').value=e.results[0][0].transcript.slice(0,800)
+    $('text').focus()
+    warn('Review your words before sending.')
+  }
+  recognition.onend=()=>{
+    listening=null
+    $('voice').textContent='Mic'
+    $('voice').setAttribute('aria-pressed','false')
+  }
   recognition.onerror=()=>warn('Voice input unavailable. Type your message instead.')
   recognition.start()
+  listening=recognition
+  $('voice').textContent='Listening · Stop'
+  $('voice').setAttribute('aria-pressed','true')
 }
 login.oncancel=e=>e.preventDefault()
 start().then(()=>window.onpopstate()).catch(()=>login.showModal())
 if('speechSynthesis' in window){
   const speak=button($('ask'),'Read',()=>{
-    speechSynthesis.cancel()
+    if(speechSynthesis.speaking||speechSynthesis.pending){speechSynthesis.cancel();speak.textContent='Read';return}
     const last=[...feed.querySelectorAll('.bubble:not(.mine)')].pop()
-    if(last)speechSynthesis.speak(new SpeechSynthesisUtterance(last.innerText))
+    if(!last||listening)return
+    const utterance=new SpeechSynthesisUtterance(last.innerText)
+    utterance.onend=()=>speak.textContent='Read'
+    utterance.onerror=()=>{utterance.onend();warn('Speech unavailable. Read the reply in chat.')}
+    speak.textContent='Stop reading'
+    speechSynthesis.speak(utterance)
   })
   speak.type='button'
 }

@@ -2,6 +2,8 @@
 
 [Open the live demo](https://twiggy-genie-p5z7.onrender.com/) · [Readiness check](https://twiggy-genie-p5z7.onrender.com/ready) · [MCP endpoint](https://twiggy-genie-p5z7.onrender.com/mcp)
 
+**Release hold.** The public demo runs an older build. See [verification](audit/DEPLOYMENT_VERIFICATION.md) and [database preservation](audit/DATABASE_PERSISTENCE.md).
+
 Allow about a minute for the first visit after inactivity. Choose the fresh demo, select the spicy meal suggestion, review the basket and approve the preview. Open Orders to cancel before preparation. The free service can reset sessions and orders on restart.
 
 For external clients, use Streamable HTTP at `https://twiggy-genie-p5z7.onrender.com/mcp`. Obtain an isolated bearer token with the example below using the public origin in place of localhost.
@@ -45,9 +47,20 @@ Use operation set, remove or replace for edits. Supply replace_dish_id for the o
 
 ## Configuration
 
-See .env.example. Export variables explicitly in the shell or set them on the hosting provider. The server does not automatically read a .env file. GROQ_API_KEY and GROQ_MODEL opt into external processing of free-form requests. Use a model supporting JSON output. Without both, or on extraction failure, requests use local rules. Groq JSON extraction passed a live checkout smoke test. Quota exhaustion activates local rules. Do not enter sensitive content. Extraction uses a local food vocabulary and short numbers. Credentials authenticate the HTTP request. Catalogue descriptions are discarded at ingestion. The provider can suggest filters only. Up to three extractions run concurrently with an 800-token completion cap.
+See .env.example. Export variables explicitly in the shell or set them on the hosting provider. The server does not automatically read a .env file. GROQ_API_KEY and GROQ_MODEL opt into external processing of free-form requests. Use a model supporting JSON output. Without both, or on extraction failure, requests use local rules. Groq JSON extraction passed a live checkout smoke test. Quota exhaustion activates local rules. Do not enter sensitive content. Extraction uses a local food vocabulary and short numbers. Credentials authenticate the HTTP request. Catalogue descriptions are discarded at ingestion. The provider proposes filters, ranking and references. Deterministic code validates selections and controls purchases. Up to three extractions run concurrently with an 800-token completion cap.
 
 ## Verification
+
+The [Groq-enabled run](audit/LIVE_MODEL_EVALUATION.md) and [local rules run](audit/FALLBACK_EVALUATION.md) each credited 40/40 supplied tasks, including 17 approved simulated purchases, seven clarifications, five refusals and eleven alternatives. Groq supplied 26 valid outputs. Seven attempts hit HTTP 429 and seven requests bypassed extraction. The release run reported 9,206 input and 1,358 output tokens. Cost was unavailable. The [100-task benchmark](audit/GENERALIZATION_BENCHMARK.md) improved from 87 to 97 on its original checks and from 84 to 97 with additional transcript checks. The earlier 520 regression checks passed.
+
+For local supplementary tests, create audit/evidence and audit/screenshots/final first. Start a separate local application and export BASE=http://127.0.0.1:8765. Use isolated storage. These tests write synthetic data.
+
+    uv run python audit/benchmark.py repeat100
+    uv run python audit/semantic_review.py repeat100
+    uv run python audit/conversation_tests/engineering.py
+    uv run --with playwright python audit/browser_tests/sync.py
+    uv run --with playwright python audit/browser_tests/journey.py final
+
 
 For opt-in provider evaluation, put GROQ_API_KEY and GROQ_MODEL in a private .env file and run `make verify-live`. This runs synthetic integration turns and the supplied benchmark against Groq and may incur provider charges. The check fails on local fallback or zero successful extractions. Each result records the extraction mode. Use `CHECK_BROWSER=1 make verify` for a local run including desktop and mobile browser tests.
 
@@ -58,24 +71,19 @@ For opt-in provider evaluation, put GROQ_API_KEY and GROQ_MODEL in a private .en
 
 ## Feature status
 
-Implemented locally: signup and login, profiles, checkout and isolation, eight MCP tools, catalogue search, simulated delivery and cancellation, streamed replies and tool activity, order history, deterministic English and partial Hinglish, single-item reorder from last delivery. Web UI includes speech input and read aloud where supported. Desktop and mobile Chromium passed checkout and cancellation. Local Docker passed browser and MCP checks and retained orders through a restart. Hosted CI passed. Audio capture remains unverified. No group orders, weather, persistent transcript or guaranteed recovery of interrupted chat. See docs/BUILD_STATE.md for limitations.
-
-## Free deployment
-
-[Deploy this Docker service on Render](https://render.com/deploy?repo=https://github.com/PremRathod-03/Twiggy-Genie). The blueprint selects Free and reads the public URL from Render. Enter GROQ_API_KEY privately when prompted. Free instances sleep after 15 idle minutes and may take about a minute to wake. SQLite sessions and orders can disappear on restart. Use a fresh demo for each presentation. See [Render limitations](https://render.com/docs/free).
+Implemented locally: signup and login, profiles, checkout and isolation, eight MCP tools, catalogue search, simulated delivery and cancellation, streamed replies and tool activity, order history, deterministic English and partial Hinglish, single-item reorder from last delivery. Web UI includes speech input and read aloud where supported. Desktop and mobile Chromium passed checkout and cancellation. Local Docker passed browser and MCP checks and retained orders through a restart. Hosted CI passed for the older build. Audio capture remains unverified. No group orders, weather, persistent transcript or guaranteed recovery of interrupted chat. See docs/BUILD_STATE.md for limitations.
 
 ## Deployment
 
-For an independent judging URL, run the Dockerfile with one always-on replica, automatic restarts, and a persistent /store mount. Disable idle sleep and keep billing active through **31 January 2027**. Set the health probe to `/ready`. Put GROQ_API_KEY in the service secret settings and GROQ_MODEL in its environment. Local rules continue serving checkout during provider outages. Use a dedicated provider key with a spending limit.
-
-Open the HTTPS root in a clean browser, choose the demo, request a spicy meal and approve the preview. Check order updates and cancellation. Set BASE to the public origin and run `make smoke browser` against the deployed simulator. The submission needs the root URL, the repository URL and the same root with `/mcp` appended for external clients.
-
+The existing Render Free service can lose SQLite state on restart, replacement or idle spin-down. Do not deploy into it before an authorized export and verified import. Follow the [migration and rollback instructions](audit/DATABASE_PERSISTENCE.md) and [public verification gate](audit/DEPLOYMENT_VERIFICATION.md). Free hosting cannot guarantee continuous availability. Local SQLite uses DB. An explicitly configured DATABASE_URL selects a previously migrated PostgreSQL target. Keep secrets out of .env.example, source control, logs and screenshots. Configure Groq in private service settings.
 
 With PUBLIC_ORIGIN configured, a single worker limits signup, login and evaluation token creation to 10, 20 and 120 per minute per peer respectively. Chat allows 60 turns and personal token creation allows 10 per minute per user. Configure trusted proxy addresses explicitly at the ingress. Counters reset on restart.
 
-Build with `docker build -t twiggy .` and run a single instance with a persistent writable volume at /store owned by UID 1000. Set PUBLIC_ORIGIN to the exact HTTPS origin without a path. Preserve Host, Authorization and streaming headers. Route the full origin to the container including /mcp, /api and /. Set PORT consistently. Verify /ready, smoke and browser from outside. Use TLS and configure rate limits for signup, token minting and chat before public exposure. Ensure the volume and hosting remain active through 31 January 2027. Do not scale horizontally with the current database and per-process chat locks.
+Build with `docker build -t twiggy-engineering:local .` and test a new local volume with `uv run python audit/container_restart.py`. For SQLite use a persistent writable /store owned by UID 1000. Set PUBLIC_ORIGIN to the exact HTTPS origin without a path. Preserve Host, Authorization and streaming headers. Route the full origin to the container including /mcp, /api and /. Set PORT consistently. Verify /ready, smoke and browser from outside. Use TLS and configure rate limits for signup, token minting and chat before public exposure. Ensure the volume and hosting remain active through 31 January 2027. Do not scale horizontally with the current database and per-process chat locks.
 
 ## AI usage log
 
 ChatGPT assisted with architecture and dataset inspection. Codex generated the implementation, test scripts, web assets and documentation and ran the local checks described here. The owner must review and explain the code before any authorship declaration. No human review or submission has been recorded.
 
+
+Codex assisted with the final engineering pass, including structured Groq proposals, dialogue memory, evaluation logic, synthetic benchmarks, browser and migration tests, and the local engineering estimate. See [correction report](audit/FINAL_ENGINEERING_CORRECTION.md).

@@ -10,7 +10,7 @@ flowchart TD
     Inspector[External MCP client] --> MCP
     MCP --> Commerce[Commerce functions]
     REST[REST adapter] --> Commerce
-    Commerce --> DB[(SQLite)]
+    Commerce --> DB[(SQLite or PostgreSQL)]
     Commerce --> Catalogue[Read-only JSON indices]
     DB --> Events[Status SSE]
     Events --> Web
@@ -40,6 +40,12 @@ The service filters each dish before ranking by ETA, rating, price and stable ID
 
 Chat runs an official HTTP client against loopback on the same port and authenticates using the current session. It serializes turns within one process. A typed proposal can suggest filters but cannot provide an order identifier or approval. Clear edits and approval phrases follow deterministic branches. Preview references help reject stale button clicks. The streamed words are rendered from tool results. User text is displayed as text nodes. Cart buttons are REST clients of the same domain layer. Order SSE tracks the authenticated user only.
 
-### Scope
+### Model and context boundaries
 
-This implementation uses native browser JavaScript and SQLite with scrypt in place of the originally planned React, PostgreSQL and Argon2 stack. The constrained test workspace supplied FastAPI and MCP but lacked the planned database drivers and frontend dependencies. The trade-off is a portable single-instance build with serialized writes. A multi-instance deployment requires PostgreSQL migrations, per-owner locks, durable turn idempotency, token cleanup, distributed rate limits and a complete session security review.
+Genie consumes pending actions once and verifies the session digest. Direct social commands, edits, checkout and cancellation use local rules. A separate cache keyed by session digest and cart version stores up to 2,048 recent suggestion contexts for 15 minutes, including dish IDs, merchant, active filters, selected index, rank or substitution savings. A topic reset clears discovery context. Basket and profile constraints stay in storage. Changing the version invalidates references.
+
+Free-form requests pass through a food vocabulary filter. The optional JSON request carries filtered tokens and prior dish names, prices and delivery times. No account, address, description, bearer token or preview handle is included in the model prompt. A strict Pydantic proposal supports discovery, refinement, clarification, referenced positions and ranking. References prompt a customer selection. Restrictions may tighten local limits. Pricing, authorization and eligibility remain with commerce. SSE separates provider status and usage from tool activity, displayed options, preview references and progressive reply text. A valid model result need not change the outcome. The browser polls visible basket versions and open history and uses SSE for the latest tracked order. Speech recognition fills an editable field without submitting.
+
+### Persistence and scaling
+
+Local SQLite remains the default. With DATABASE_URL the same queries use psycopg and a transaction-scoped PostgreSQL advisory lock in place of BEGIN IMMEDIATE. The startup migration marker is required. The [offline importer](migrate.py) checks exact row parity and owner relationships before commit. See [storage procedure](audit/DATABASE_PERSISTENCE.md). This remains a single-worker service. A global lock and a connection per transaction favor simplicity over throughput. Multi-worker use requires durable session context, distributed limits, pooling and concurrency review.

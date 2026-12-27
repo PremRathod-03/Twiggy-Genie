@@ -1,4 +1,5 @@
 """Synchronous commerce transactions shared by HTTP and MCP."""
+import psycopg
 import hashlib, json, math, os, secrets, sqlite3, time
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -74,8 +75,46 @@ class Profile(BaseModel):
     def allergens_ok(cls,v):
         return normalize(v)
 
+DATABASE_URL=os.getenv("DATABASE_URL")
+SCHEMA="""
+        CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE,
+          password TEXT,profile TEXT NOT NULL,cart TEXT DEFAULT '{}',
+          version INTEGER DEFAULT 0,limits TEXT DEFAULT '{}',pending TEXT);
+        CREATE TABLE IF NOT EXISTS tokens(hash TEXT PRIMARY KEY,uid INTEGER REFERENCES users,expires REAL);
+        CREATE TABLE IF NOT EXISTS quotes(hash TEXT PRIMARY KEY,uid INTEGER REFERENCES users,
+          snapshot TEXT,stage TEXT,expires REAL);
+        CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,uid INTEGER REFERENCES users,
+          quote TEXT UNIQUE,snapshot TEXT,created REAL,cancelled REAL);
+        CREATE INDEX IF NOT EXISTS token_expiry ON tokens(expires);
+        CREATE INDEX IF NOT EXISTS quote_expiry ON quotes(expires);
+        CREATE INDEX IF NOT EXISTS history ON orders(uid,created);
+        """
+
+class Record(dict):
+    def __getitem__(self,key):
+        if isinstance(key,int):return tuple(self.values())[key]
+        return super().__getitem__(key)
+
+def record_factory(cursor):
+    columns=[x.name for x in cursor.description or ()]
+    return lambda values:Record(zip(columns,values))
+
+class Postgres:
+    def __init__(self,connection):
+        self.connection=connection
+    def execute(self,query,params=()):
+        # All queries are internal static SQL. Bind values through the driver.
+        return self.connection.execute(query.replace("?","%s"),params)
+
 @contextmanager
 def transaction():
+    if DATABASE_URL:
+        with psycopg.connect(DATABASE_URL,row_factory=record_factory,connect_timeout=8,prepare_threshold=None) as pg:
+            # Match SQLite BEGIN IMMEDIATE for this single-worker simulator.
+            pg.execute("SET LOCAL lock_timeout='10s'")
+            pg.execute("SELECT pg_advisory_xact_lock(701926)")
+            yield Postgres(pg)
+        return
     db=sqlite3.connect(DB,timeout=10)
     db.row_factory=sqlite3.Row
     try:
@@ -88,19 +127,10 @@ def transaction():
 
 def init():
     with transaction() as db:
-        db.executescript("""
-        CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE,
-          password TEXT,profile TEXT NOT NULL,cart TEXT DEFAULT '{}',
-          version INTEGER DEFAULT 0,limits TEXT DEFAULT '{}',pending TEXT);
-        CREATE TABLE IF NOT EXISTS tokens(hash TEXT PRIMARY KEY,uid INTEGER REFERENCES users,expires REAL);
-        CREATE TABLE IF NOT EXISTS quotes(hash TEXT PRIMARY KEY,uid INTEGER REFERENCES users,
-          snapshot TEXT,stage TEXT,expires REAL);
-        CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,uid INTEGER REFERENCES users,
-          quote TEXT UNIQUE,snapshot TEXT,created REAL,cancelled REAL);
-        CREATE INDEX IF NOT EXISTS token_expiry ON tokens(expires);
-        CREATE INDEX IF NOT EXISTS quote_expiry ON quotes(expires);
-        CREATE INDEX IF NOT EXISTS history ON orders(uid,created);
-        """)
+        if DATABASE_URL:
+            require(db.execute("SELECT version FROM twiggy_migration").fetchone()[0]==1,"MIGRATION_REQUIRED")
+        else:
+            db.executescript(SCHEMA)
 
 def digest(s):
     return hashlib.sha256(s.encode()).hexdigest()
@@ -114,8 +144,8 @@ def mint(db,uid):
 
 def create(profile,email=None,password=None):
     with transaction() as db:
-        uid=db.execute("INSERT INTO users(profile,email,password) VALUES(?,?,?)",
-                       (profile.model_dump_json(),email,password)).lastrowid
+        uid=db.execute("INSERT INTO users(profile,email,password) VALUES(?,?,?) RETURNING id",
+                       (profile.model_dump_json(),email,password)).fetchone()[0]
         return mint(db,uid)
 
 def identify(token):
@@ -263,8 +293,6 @@ def add_to_cart(dish_id:str,quantity:StrictInt=1,operation:Literal["add","set","
             u["limits"]={}
         if operation=="pair":
             require(replace_dish_id in D and dish_id!=replace_dish_id,"DISH_NOT_FOUND")
-            cart[replace_dish_id]=cart.get(replace_dish_id,0)+quantity
-            require(cart[replace_dish_id]<=50,"INVALID_QUANTITY")
         if operation=="replace":
             require(replace_dish_id in cart,"LINE_NOT_FOUND")
             del cart[replace_dish_id]
@@ -276,6 +304,9 @@ def add_to_cart(dish_id:str,quantity:StrictInt=1,operation:Literal["add","set","
         else:
             cart[dish_id]=(0 if operation=="set" else cart.get(dish_id,0))+quantity
             require(cart[dish_id]<=50,"INVALID_QUANTITY")
+        if operation=="pair":
+            cart[replace_dish_id]=cart.get(replace_dish_id,0)+quantity
+            require(cart[replace_dish_id]<=50,"INVALID_QUANTITY")
         u["limits"]=merge(u["limits"],constraints.model_dump() if constraints else {}) if cart else {}
         u["version"]+=1
         result=Cart(**view(u))

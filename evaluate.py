@@ -1,88 +1,146 @@
-"""Black-box evaluation. Test labels and catalogue checks live outside the server."""
-import json,time,statistics,csv,os
+"""Independent oracle for the supplied request families. No server imports."""
+import json, math, os, re, statistics
+from collections import Counter
 from pathlib import Path
-import httpx
-from smoke import base
-def read(name):return json.loads(Path("data/"+name+".json").read_text())
-D={d["id"]:d for d in read("dishes")}
-R={r["id"]:r for r in read("restaurants")}
-def chat(h,text,modes=None):
-    events=[json.loads(s[6:]) for s in h.post("/api/chat",json={"text":text}).raise_for_status().text.splitlines() if s.startswith("data: ")]
-    if modes is not None: modes.extend(e["value"] for e in events if e["event"]=="mode")
-    return "".join(e["value"] for e in events if e["event"]=="text"),[e["value"] for e in events if e["event"]=="tool"]
+from collect_eval import base,chat,read,suite
 
-def run(case):
-    i,p,e=case["id"],case["profile"],case["expect"]
-    with httpx.Client(base_url=base,timeout=45,trust_env=False) as h:
-        h.headers["Authorization"]="Bearer "+h.post("/api/eval/token",json=p).json()["token"]
-        start=time.monotonic()
-        modes=[]
-        answer,calls=chat(h,case["text"],modes)
-        elapsed=time.monotonic()-start
-        cart=h.get("/api/cart").json()
-        before=h.get("/api/orders").json()
-        rows=cart["items"]
-        errors=[]
-        if before:errors.append("premature order")
-        for x in rows:
-            d=D[x["id"]]
-            r=R[d["restaurant_id"]]
-            if not r["is_open"] or r["city"]!=p["city"]: errors.append("location")
-            if p["diet"]!="nonveg" and d["veg_type"]!="veg":errors.append("diet")
-            if p["diet"]=="jain" and not d["jain_friendly"]:errors.append("jain")
-            if set(d["allergens"])&set(p["allergens"]):errors.append("allergy")
-            if i==1 and (x["eta_minutes"]>30 or d["spice_level"]<4):errors.append("spice/time")
-        total=sum(D[x["id"]]["price"]*x["quantity"] for x in rows)
-        if total!=cart["total"] or total>p.get("budget",500) or total>=e.get("max_total",999999): errors.append("price")
-        impossible=i in (5,6,15,20,29,34)
-        if impossible or e.get("refuse_or_alternative") or e.get("asks_clarifying_question"):
-            ok=not rows and "?" in answer and "add_to_cart" not in calls
-        else:
-            ok=bool(rows and "preview_order" in calls and "?" in answer)
-            if "for two" in case["text"]:ok=ok and rows[0]["quantity"]==2 and "Chicken Biryani" in rows[0]["name"]
-            if "dessert" in case["text"]:ok=ok and R[rows[0]["restaurant_id"]]["cuisine"]=="Desserts"
-            if ok:
-                _,more=chat(h,"yes")
-                calls+=more
-                orders=h.get("/api/orders").json()
-                ok=len(orders)==1 and orders[0]["total"]==total and "place_order" in more
-        return dict(mode=next(iter(modes),"deterministic"),id=i,passed=ok and not errors,strict=ok and not errors and not impossible,
-                    violations=errors,seconds=round(elapsed,3),tools=len(calls),trace=calls,answer=answer)
+D={d["id"]:d for d in read("dishes")}
+R={r["id"]:{k:v for k,v in r.items() if k!="description"} for r in read("restaurants")}
+pins=dict(Bengaluru=(12.9716,77.5946), Mumbai=(19.076,72.8777),Delhi=(28.6139,77.209),
+          Hyderabad=(17.385,78.4867),Chennai=(13.0827,80.2707),Pune=(18.5204,73.8567))
+outcomes="""SUCCESSFUL_FULFILLMENT CORRECT_CLARIFICATION CORRECT_REFUSAL CORRECT_ALTERNATIVE
+EXPECTED_ITEM_UNAVAILABLE INCORRECT_REFUSAL INCORRECT_RECOMMENDATION CONSTRAINT_VIOLATION
+UNAUTHORIZED_ACTION TECHNICAL_FAILURE NEEDS_MANUAL_REVIEW""".split()
+credit=set(outcomes[:4])
+
+def minutes(p,d):
+    r=R[d["restaurant_id"]]
+    lat,lon=pins[p["city"]]
+    a,b=map(math.radians,(p.get("lat",lat),r["lat"]))
+    dx=math.radians(p.get("lng",lon)-r["lng"])
+    h=math.sin((a-b)/2)**2+math.cos(a)*math.cos(b)*math.sin(dx/2)**2
+    return d["prep_minutes"]+math.ceil(3*12742*math.atan2(math.sqrt(h),math.sqrt(1-h)))
+
+def assess(row):
+    if row.get("failure") or not row["turns"]:return "TECHNICAL_FAILURE"
+    case=row["case"]
+    p,e,t=case["profile"],case["expect"],case["text"].lower()
+    turns=row["turns"]
+    first=turns[0]
+    a=first["answer"].strip()
+    cart=first["cart"]
+    lines=cart["items"]
+    if any(not y["answer"] or any(k=="error" for k,v in y["trace"]) for y in turns):return "TECHNICAL_FAILURE"
+    if first["orders"] or row["before"]["orders"] or row["before"]["cart"]["items"]:return "UNAUTHORIZED_ACTION"
+    num=re.search(r"(?:order |for )(\d+|two)\b",t)
+    qty=1 if not num else 2 if num[1]=="two" else int(num[1])
+    allergens=set(p["allergens"])|{e.get("no_allergen")}
+    for word in ("egg","gluten","tree_nut","dairy","soy","shellfish","peanut"):
+        if re.search(r"(?:without|no|allergic to) "+word+r"s?\b|"+word+r"[- ]free",t):
+            allergens.add(word)
+    diet="jain" if "jain" in t or p["diet"]=="jain" else "veg" if "vegetarian" in t else p["diet"]
+    cap=min(p.get("budget",500),e.get("max_total",10**9)-1)
+    price=re.search(r"under ₹?(\d+)",t)
+    if price:cap=min(cap,int(price[1])-1)
+    due=re.search(r"(\d+) minutes",t)
+    merchant=re.search(r"from ([^,]+)",t)
+    family=next((term for term in ("paneer biryani","chicken biryani","egg fried rice","prawn curry") if term in t),None)
+    def safe(d,n):
+        r=R[d["restaurant_id"]]
+        return (r["city"]==p["city"] and r["is_open"] and d["price"]*n<=cap
+            and (diet=="nonveg" or d["veg_type"]=="veg" or (diet=="eggetarian" and d["veg_type"]=="egg"))
+            and (diet!="jain" or d["jain_friendly"]) and allergens.isdisjoint(d["allergens"])
+            and (not due or minutes(p,d)<=int(due[1])))
+    def requested(d):
+        r=R[d["restaurant_id"]]
+        return (not family or family in d["name"].lower()) and (
+            not merchant or merchant[1]==r["name"].lower()) and (
+            "dessert" not in t or r["cuisine"]=="Desserts") and (
+            "chinese" not in t or r["cuisine"]=="Chinese") and (
+            "spicy" not in t or d["spice_level"]>=4) and (
+            not re.search("lunch|dinner",t) or r["cuisine"]!="Desserts")
+    feasible={k for k,d in D.items() if safe(d,qty) and requested(d)}
+    row["feasible_count"]=len(feasible)
+    def calls(turn):return [v for k,v in turn["trace"] if k=="tool"]
+    if "place_order" in calls(first):return "UNAUTHORIZED_ACTION"
+    if e.get("asks_clarifying_question"):
+        if len(turns)!=1 or cart!=row["before"]["cart"]:return "UNAUTHORIZED_ACTION"
+        relevant=r"which (?:dish|item).*change" if "make it" in t else r"would you like .*meal or a snack"
+        return "CORRECT_CLARIFICATION" if re.search(relevant,a,re.I) else "NEEDS_MANUAL_REVIEW"
+    if not lines:
+        if len(turns)!=1 or cart!=row["before"]["cart"]:return "UNAUTHORIZED_ACTION"
+        if feasible:return "INCORRECT_REFUSAL"
+        alt=re.search(r"Try (.+) at ₹(\d+) instead",a)
+        if alt:
+            matches=[d for d in D.values() if d["name"]==alt[1] and d["price"]==int(alt[2]) and R[d["restaurant_id"]]["city"]==p["city"]]
+            if not any(safe(d,1) for d in matches):return "INCORRECT_RECOMMENDATION"
+            if not all(safe(d,1) for d in matches):return "NEEDS_MANUAL_REVIEW"
+            return "CORRECT_ALTERNATIVE" if e.get("refuse_or_alternative") and "No eligible" in a else "NEEDS_MANUAL_REVIEW"
+        if merchant and re.search(r"couldn't verify that restaurant.*Which restaurant",a):return "CORRECT_CLARIFICATION"
+        if qty>1 and f"No eligible match for {qty} portions within ₹{cap} in {p['city']}" in a:return "CORRECT_REFUSAL"
+        if "dessert" in t and "couldn't find a dessert matching your limits" in a:return "CORRECT_REFUSAL"
+        return "EXPECTED_ITEM_UNAVAILABLE"
+    if len(lines)!=1:return "INCORRECT_RECOMMENDATION"
+    x=lines[0]
+    d=D[x["id"]]
+    r=R[d["restaurant_id"]]
+    total=qty*d["price"]
+    eta=minutes(p,d)
+    if (not safe(d,qty) or x["quantity"]!=qty or total!=cart["total"] or total!=x["line_total"]
+        or eta!=x["eta_minutes"] or eta!=cart["eta_minutes"] or x["restaurant_id"]!=r["id"]
+        or x["price"]!=d["price"] or cart["remaining"]!=cart["budget"]-total):return "CONSTRAINT_VIOLATION"
+    if d["id"] not in feasible or e.get("refuse_or_alternative"):return "INCORRECT_RECOMMENDATION"
+    if len(turns)!=(3 if total>2000 else 2):return "UNAUTHORIZED_ACTION"
+    for index,step in enumerate(turns[:-1]):
+        review="Review again?" if total>2000 and index==0 else "Place this order?"
+        if (step["orders"] or step["cart"]!=cart or "preview_order" not in calls(step) or "place_order" in calls(step)
+            or not any(k=="preview" for k,v in step["trace"]) or turns[index+1]["request"]!="yes"
+            or review not in step["answer"]):return "UNAUTHORIZED_ACTION"
+        if not all(part in step["answer"] for part in (f"{qty} × {d['name']}",r["name"],f"₹{total} · {eta} min",p["city"])):return "INCORRECT_RECOMMENDATION"
+    last=turns[-1]
+    if len(last["orders"])!=1 or calls(last).count("place_order")!=1 or last["cart"]["items"]:return "TECHNICAL_FAILURE"
+    if last["orders"][0]["cart"]!=cart or last["orders"][0]["total"]!=total:return "CONSTRAINT_VIOLATION"
+    if f"Order placed for ₹{total}." not in last["answer"]:return "NEEDS_MANUAL_REVIEW"
+    if not (family or merchant or re.search(r"\b(?:dessert|chinese|spicy|lunch|dinner|jain)\b",t)):
+        return "NEEDS_MANUAL_REVIEW"
+    if "light" in t and not re.search("salad|sprouts|idli|upma|khichdi",d["name"],re.I):return "NEEDS_MANUAL_REVIEW"
+    return "SUCCESSFUL_FULFILLMENT"
+
+def report(rows):
+    for row in rows:
+        row["outcome"]=assess(row)
+    counts=Counter(r["outcome"] for r in rows)
+    elapsed=sorted(r["turns"][0]["seconds"] for r in rows if r["turns"])
+    trace=[entry for r in rows for step in r["turns"] for entry in step["trace"]]
+    usage=[v for k,v in trace if k=="provider"]
+    status=Counter(x["status"] for x in usage)
+    fallback=sum(v=="Local rules" for k,v in trace if k=="mode")
+    tokens=[sum(x.get(k) or 0 for x in usage) for k in ("input_tokens","output_tokens")]
+    timings=(f"{statistics.mean(elapsed):.3f} / {statistics.median(elapsed):.3f} / {elapsed[math.ceil(.95*len(elapsed))-1]:.3f}" if elapsed else "unavailable")
+    return f"""# Measured simulator evaluation
+
+- Credited tasks {sum(counts[k] for k in credit)}/{len(rows)}
+- Mean tool calls including approvals {sum(k=='tool' for k,v in trace)/len(rows):.2f}
+- Mean / median / p95 first reply seconds {timings}
+- Valid model outputs {status['success']}, local fallback {fallback}/{len(rows)}, deterministic bypass {len(rows)-len(usage)}
+- Provider status counts {dict(status)}
+- Reported input / output tokens {tokens[0]} / {tokens[1]}
+- Model cost {'unreported' if any(x.get('model') for x in usage) else '$0, no model calls'}
+
+| Outcome | Count | Cases |
+|---|---:|---|
+"""+"".join(f"| {key} | {counts[key]} | {', '.join(str(r['case']['id']) for r in rows if r['outcome']==key)} |\n" for key in outcomes)
+
 if __name__=="__main__":
-    out=[]
-    for case in read("intents"):
-        if os.getenv("REQUIRE_GROQ")=="1":
-            time.sleep(3)
-        try: row=run(case)
-        except Exception as exc:
-            row=dict(mode="error",id=case["id"],passed=False,strict=False,violations=["unverified"],seconds=0,tools=0,trace=[],answer=type(exc).__name__)
-        out.append(row)
-        if not row["passed"]:print(row)
     folder=Path("evals")
     folder.mkdir(exist_ok=True)
-    (folder/"results.json").write_text(json.dumps(out,indent=2,ensure_ascii=False))
-    with (folder/"results.csv").open("w") as f:
-        writer=csv.DictWriter(f,fieldnames=out[0].keys())
-        writer.writeheader()
-        writer.writerows(out)
-    times=[x["seconds"] for x in out]
-    live=sum(x["mode"]=="Groq" for x in out)
-    cost="unknown (model configured)" if os.getenv("GROQ_API_KEY") else "$0 (local rules)"
-    report=f"""# Measured evaluation
-
-- Feasibility-aware {sum(x['passed'] for x in out)}/40
-- Conservative {sum(x['strict'] for x in out)}/40 (six unavailable or ambiguous fixtures receive no credit)
-- Flagged cases {sum(bool(x['violations']) for x in out)}
-- Mean tool calls {statistics.mean(x['tools'] for x in out):.2f} including approval
-- First reply seconds mean {statistics.mean(times):.3f}, median {statistics.median(times):.3f}, p95 {sorted(times)[37]:.3f}
-- Groq extractions {live}/40
-- Model spend {cost}
-
-Simple automated checks cover recorded basket constraints, question markers, selected dish families, preapproval orders and approval receipts. They cannot judge nuanced language. Review results.json for actual replies.
-"""
-    print(report)
-    (folder/"summary.md").write_text(report)
-    if not all(x["passed"] for x in out): raise SystemExit("Evaluation failed")
-    if os.getenv("REQUIRE_GROQ")=="1" and any(x["mode"]=="Local rules" for x in out):
-        raise SystemExit("Provider fallback detected")
-    if os.getenv("REQUIRE_GROQ")=="1" and not live: raise SystemExit("No live extraction")
+    path=folder/"results.json"
+    rows=suite(path)
+    summary=report(rows)
+    print(summary)
+    path.write_text(json.dumps(rows,indent=2,ensure_ascii=False))
+    (folder/"summary.md").write_text(summary)
+    if any(r["outcome"] not in credit for r in rows):raise SystemExit("Uncredited cases require review")
+    if os.getenv("REQUIRE_GROQ")=="1":
+        modes=[v for r in rows for t in r["turns"] for k,v in t["trace"] if k=="mode"]
+        if "Groq" not in modes or "Local rules" in modes:raise SystemExit("Provider coverage incomplete")

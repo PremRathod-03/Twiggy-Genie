@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+unset DATABASE_URL
 export PORT=8765 BASE=http://127.0.0.1:8765
 export DB="$(mktemp)"
 sh run.sh >server.log 2>&1 &

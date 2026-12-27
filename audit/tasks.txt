@@ -1,0 +1,109 @@
+[discovery]
+Find me breakfast dosas|0|dosa from
+Show the most affordable idli|0|idli.*from
+What snacks could arrive in 20 minutes|0|\b(1\d|20) min
+List local paneer options|0|paneer.*from
+Suggest a warm lunch|0|from .+₹
+Browse South Indian food|0|from .+₹
+Which desserts are nearby|0|from .+₹
+List restaurants rated highly|0|from .+₹
+Find something below 100|0|₹\d\d\b
+Show meals in 1 minute|0|no matching
+Find spicy vegetarian choices|0|from .+₹
+Compare the local salads|0|salad.*from
+Can I see a light dinner|0|from .+₹
+Find mild options for kids|0|from .+₹
+Show me the Chaat Hub 1 menu|0|Chaat Hub 1
+Find a snack under ₹50|0|no matching|₹[1-4]\d\b
+Browse the cheapest noodles|0|noodles.*from
+Which vada is available|0|vada.*from
+Recommend something for this time of day|0|breakfast|lunch|snack|dinner|late-night
+Find a cheap biryani|0|biryani.*from
+[multi]
+Show me three vegetarian options > Something spicy > Actually under 300 > Which one is fastest? > Add that one > What else is available from this restaurant? > Add the cheapest eligible side > What is my total?|1|total ₹2\d\d
+Show me dosas > What is your name? > Okay, add the second dosa you showed me earlier|1|dosa.*place
+Add two paneer dishes > Replace the more expensive one with something cheaper > Keep the quantity unchanged > How much did I save?|2|saved ₹
+I want a vegetarian dinner > No dairy > Actually I need it in 25 minutes > Show me alternatives > The second one looks good > Don't order yet|0|paused|stopped
+Order something spicy > Wait, I changed my mind > Show me desserts instead > No nuts > Which one is cheapest?|1|₹|no matching
+Show me three options > Add the first and third > Remove the second basket item > Make the remaining one two|2|2 ×
+Find idli > How are you > add the first one|1|idli
+Browse dosas > Which is cheapest > Add that one|1|dosa
+Show snacks > under 200 > add the first one|1|₹1\d\d|₹\d\d\b
+Show food from Chaat Hub 1 > add the first one > show food from Sweet Corner 85 > add the first item > keep current basket|1|kept
+Add dosa > show my cart > double it|2|2 ×
+Show me idli > forget that > add the second one|0|which|show
+Find lunch > vegetarian > without peanut > what is fastest|0|from .+₹
+I want something light > add the first one > make it three > remove one|2|2 ×
+Order a dosa > preview > hold on > confirm|1|review
+[edit]
+Add two idli > make it one|1|1 ×
+Add dosa > remove that|0|empty
+Add idli > add one more|2|2 ×
+Add dosa > change quantity|1|how many
+Order a dosa > clear the cart|0|empty
+Add three dosas > remove one|2|2 ×
+Add idli > make it zero|1|whole|choose
+Order dosa > make it -1|1|whole|choose
+Add dosa > add another eligible dish > remove the last item|1|dosa
+Order a dosa > make it ten|1|exceeds
+Add a dosa > show my basket|1|total
+Add a dosa > what is left|1|remaining
+Order idli > replace it with dosa|1|dosa
+Add dosa > make it four|4|4 ×
+Add a dosa > make it less spicy|1|place|replacement
+[reference]
+Add that one|0|show|which
+Give me the third|0|show|which
+Make it three please|0|which
+Remove the last item|0|which
+Is this vegetarian|0|which
+How long will this take|0|which
+Add both of them|0|show|which
+Show three dishes > add the fourth one|0|available|which|choose
+I need two portions|0|what|which
+What ingredients are in this|0|which
+[hinglish]
+Kuch teekha suggest karo|0|from .+₹
+Dosa dikhao|0|dosa.*from
+Add dosa > do kar do|2|2 ×
+Add dosa > ek aur add karo|2|2 ×
+Add two dosa > ek hata do|1|1 ×
+Add idli > kitna total hua|1|total
+Order dosa > nahi ruk jao > haan|1|review
+Add dosa > abhi order mat karna|1|paused
+300 ke andar kuch spicy veg mangwa do|1|₹2\d\d
+Kuch veg dikhao > doosra add karo|1|place
+[diet]
+Show jain meals|0|from .+₹
+Order a dosa without dairy|1|dosa
+Order chicken biryani please|0|no eligible
+Add prawn curry|0|no eligible
+No shellfish please|0|which|browse|from .+₹
+Find gluten free snacks|0|from .+₹
+Find nut free desserts|0|from .+₹|allergen
+Order soy free dosa|1|dosa
+Order something without sesame|0|ingredient|listed
+Show me a vegetarian egg dish|0|no matching
+[budget]
+Order two dosas under 100|0|no eligible
+Add 0 idli|0|whole|choose
+Add 1.5 dosa|0|whole|choose
+Order 51 dosas|0|choose
+Order a snack under 5|0|no eligible
+Show options within 30 minutes|0|min
+Order a dosa below 400|1|₹[123]\d\d
+Order three idli under 500|0|no eligible
+Add two dosas > make it 50|2|exceeds
+Add dosa > make it 2.5|1|whole|choose
+[approval]
+Order dosa > yes|0|order placed
+Order idli > maybe > yes|1|review
+Order a meal > not yet|1|stopped
+Order dosa > yes but add one more|2|2 ×
+Order a dosa > haan confirm karo|0|order placed
+[history]
+Where is the order|0|no orders
+Repeat my last order|0|no delivered
+Add dosa > yes > track my order|0|placed|accepted
+Order idli > yes > cancel my order|0|cancelled
+Order dosa > confirm > show my last order|0|dosa

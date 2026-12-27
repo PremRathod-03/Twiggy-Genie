@@ -107,7 +107,7 @@ def signup(a:Account,response:Response):
     try:
         return cookie(response,c.create(a.profile or c.Profile(city="Bengaluru",diet="veg"),
             a.email.strip().lower(),password(a.password,secrets.token_hex(16))))
-    except sqlite3.IntegrityError: raise HTTPException(409,"Account already registered")
+    except (sqlite3.IntegrityError,c.psycopg.errors.UniqueViolation): raise HTTPException(409,"Account already registered")
 
 @app.post("/api/auth/login")
 def login(a:Account,response:Response):

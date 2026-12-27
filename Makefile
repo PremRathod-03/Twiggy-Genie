@@ -4,7 +4,7 @@ bootstrap:
 dev: bootstrap
 	uv run sh run.sh
 test:
-	uv run python -m unittest discover -s tests
+	uv run env -u DATABASE_URL python -m unittest discover -s tests
 verify: bootstrap test
 	uv run --no-env-file sh check.sh
 smoke:
