@@ -17,3 +17,10 @@ evals/*.json
 audit/screenshots/
 audit/evidence/
 audit/baseline/
+
+# Unpublished release artifacts
+*.dump
+*.bak
+*.pem
+*.key
+/audit/private/

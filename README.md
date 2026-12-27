@@ -2,7 +2,7 @@
 
 [Open the live demo](https://twiggy-genie-p5z7.onrender.com/) · [Readiness check](https://twiggy-genie-p5z7.onrender.com/ready) · [MCP endpoint](https://twiggy-genie-p5z7.onrender.com/mcp)
 
-**Release hold.** The public demo runs an older build. See [verification](audit/DEPLOYMENT_VERIFICATION.md) and [database preservation](audit/DATABASE_PERSISTENCE.md).
+Use synthetic details only. This simulator does not process real payments or deliveries.
 
 Allow about a minute for the first visit after inactivity. Choose the fresh demo, select the spicy meal suggestion, review the basket and approve the preview. Open Orders to cancel before preparation. The free service can reset sessions and orders on restart.
 
@@ -71,11 +71,11 @@ For opt-in provider evaluation, put GROQ_API_KEY and GROQ_MODEL in a private .en
 
 ## Feature status
 
-Implemented locally: signup and login, profiles, checkout and isolation, eight MCP tools, catalogue search, simulated delivery and cancellation, streamed replies and tool activity, order history, deterministic English and partial Hinglish, single-item reorder from last delivery. Web UI includes speech input and read aloud where supported. Desktop and mobile Chromium passed checkout and cancellation. Local Docker passed browser and MCP checks and retained orders through a restart. Hosted CI passed for the older build. Audio capture remains unverified. No group orders, weather, persistent transcript or guaranteed recovery of interrupted chat. See docs/BUILD_STATE.md for limitations.
+Implemented locally: signup and login, profiles, checkout and isolation, eight MCP tools, catalogue search, simulated delivery and cancellation, streamed replies and tool activity, order history, deterministic English and partial Hinglish, single-item reorder from last delivery. Web UI includes speech input and read aloud where supported. Desktop and mobile Chromium passed checkout and cancellation. Local Docker passed browser and MCP checks and retained orders through a restart. Audio capture remains unverified. No group orders, weather, persistent transcript or guaranteed recovery of interrupted chat.
 
 ## Deployment
 
-The existing Render Free service can lose SQLite state on restart, replacement or idle spin-down. Do not deploy into it before an authorized export and verified import. Follow the [migration and rollback instructions](audit/DATABASE_PERSISTENCE.md) and [public verification gate](audit/DEPLOYMENT_VERIFICATION.md). Free hosting cannot guarantee continuous availability. Local SQLite uses DB. An explicitly configured DATABASE_URL selects a previously migrated PostgreSQL target. Keep secrets out of .env.example, source control, logs and screenshots. Configure Groq in private service settings.
+Render Free can lose local SQLite state on restart, replacement or idle spin-down. For a durable installation, follow the [migration and rollback instructions](audit/DATABASE_PERSISTENCE.md) before changing a populated service. Free hosting cannot guarantee continuous availability. Local SQLite uses DB. An explicitly configured DATABASE_URL selects a previously migrated PostgreSQL target. Keep secrets out of .env.example, source control, logs and screenshots. Configure Groq in private service settings.
 
 With PUBLIC_ORIGIN configured, a single worker limits signup, login and evaluation token creation to 10, 20 and 120 per minute per peer respectively. Chat allows 60 turns and personal token creation allows 10 per minute per user. Configure trusted proxy addresses explicitly at the ingress. Counters reset on restart.
 
@@ -83,7 +83,6 @@ Build with `docker build -t twiggy-engineering:local .` and test a new local vol
 
 ## AI usage log
 
-ChatGPT assisted with architecture and dataset inspection. Codex generated the implementation, test scripts, web assets and documentation and ran the local checks described here. The owner must review and explain the code before any authorship declaration. No human review or submission has been recorded.
+ChatGPT assisted with architecture and dataset inspection. Codex generated the implementation, test scripts, web assets and documentation and ran the local checks described here. The owner must review and explain the code before any authorship declaration.
 
-
-Codex assisted with the final engineering pass, including structured Groq proposals, dialogue memory, evaluation logic, synthetic benchmarks, browser and migration tests, and the local engineering estimate. See [correction report](audit/FINAL_ENGINEERING_CORRECTION.md).
+Codex assisted with the final engineering pass, including structured Groq proposals, dialogue memory, evaluation logic, synthetic benchmarks, browser tests and migration tests.
