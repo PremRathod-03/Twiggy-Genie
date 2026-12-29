@@ -63,3 +63,15 @@ label{display:grid;gap:6px;font-size:14px;margin-bottom:13px}
 :focus-visible{outline:3px solid #2859b5;outline-offset:2px}
 #ask input{min-width:0}
 #voice[aria-pressed=true]{color:#fff;background:#8b2730}
+#login h2{margin:24px 0 18px;font-size:26px}
+#authSubmit,#demo{width:100%}
+.authChoice{text-align:center;margin:10px 0 16px;font-size:14px}
+#authSwitch{border:0;color:#a8380b;padding:8px 4px;text-decoration:underline}
+#authError{color:#992907;font-size:14px}
+#authError:empty{display:none}
+#passwordHelp{display:block;margin:-6px 0 12px}
+#passwordHelp[hidden]{display:none}
+@media(max-width:460px){#ask{flex-wrap:wrap}#ask input{flex-basis:100%}}
+.choices{display:grid;gap:6px;margin-top:12px}
+.choices button{text-align:left;color:#254632;background:#f3f7ee;white-space:normal;overflow-wrap:anywhere}
+.choices button:hover{border-color:#254632}

@@ -1,4 +1,5 @@
-from evaluate import chat,base
+from collect_eval import chat
+from smoke import base
 import httpx,secrets
 
 def check():
@@ -30,7 +31,10 @@ def check():
         current=h.get("/api/cart").json()
         assert current["items"][0]["id"]=="D0623"
         assert h.patch("/api/profile",params={"clear_version":current["version"]},json=changes).is_success
-        turn("order 10 paneer biryanis")
+        assert "add_to_cart" not in turn("order 10 paneer biryanis")
+        assert not h.get("/api/cart").json()["items"]
+        assert "preview_order" in turn("add the first one")
+        assert h.get("/api/cart").json()["items"][0]["quantity"]==10
         assert "place_order" not in turn("yes")
         assert not h.get("/api/orders").json()
         assert "place_order" in turn("haan")

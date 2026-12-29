@@ -1,5 +1,7 @@
 # Build state
 
-> Release update, 27 December 2026. [Independent demo](https://twiggy-genie-live-hu1x.onrender.com/) at 717017f passed readiness, eight-tool MCP and desktop/mobile checks with local rules. The earlier hold below concerns the original service. Free SQLite storage remains ephemeral.
+The [independent demo](https://twiggy-genie-live-hu1x.onrender.com/) was verified on 27 December 2026 at revision `717017f` with local rules, eight MCP tools and desktop and mobile checks. Free SQLite storage is ephemeral. The original service is separate. Preserve its data before any migration.
 
-The [latest correction report](../audit/FINAL_ENGINEERING_CORRECTION.md) supersedes the historical audit. Python 3.13, locked uv dependencies, 15 tests, official SDK, browser checks and two evaluation modes were exercised locally. The Docker restart and synthetic PostgreSQL import passed. The GitHub and Render versions predate this pass. See [release gate](../audit/DEPLOYMENT_VERIFICATION.md). No persistent production target was activated.
+Run `make verify` for unit tests, MCP smoke, integration and 40 evaluation cases. Add `CHECK_BROWSER=1` for Chromium. See [architecture](../ARCHITECTURE.md), [evaluation results](../evals/summary.md), [provider coverage](../evals/LIVE_MODEL_EVALUATION.md) and [storage migration](DATABASE_PERSISTENCE.md).
+
+PostgreSQL migration was tested with synthetic data locally. Persistent public storage and a provider run without fallback remain unverified. See the [submission checklist](SUBMISSION_CHECKLIST.md).

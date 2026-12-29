@@ -2,7 +2,7 @@
 import json, math, os, re, statistics
 from collections import Counter
 from pathlib import Path
-from collect_eval import base,chat,read,suite
+from collect_eval import read,suite
 
 D={d["id"]:d for d in read("dishes")}
 R={r["id"]:{k:v for k,v in r.items() if k!="description"} for r in read("restaurants")}

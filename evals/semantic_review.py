@@ -46,7 +46,7 @@ def assess(t):
         assert t[-1]["lines"]==[[options(t[0])[1]["id"],1]]
 
 for name in sys.argv[1:]:
-    tasks=json.loads(Path("audit/evidence/"+name+".json").read_text())
+    tasks=json.loads(Path("evals/private/evidence/"+name+".json").read_text())
     failed=set()
     for index,row in enumerate(tasks,1):
         if row["errors"]:failed.add(index)

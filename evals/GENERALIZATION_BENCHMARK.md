@@ -27,9 +27,9 @@ A selected the fastest of the last three matching offers at ₹286. ₹13 remain
 
 ## Reproduction
 
-Run from the project root with a local rules server on a fresh port. Create audit/evidence before running. Use a new output label to preserve prior results.
+Run from the project root with a local rules server on a fresh port. Create evals/private/evidence before running. Use a new output label to preserve prior results.
 
-    BASE=http://127.0.0.1:8765 uv run python audit/benchmark.py repeat100
-    uv run python audit/semantic_review.py repeat100
+    BASE=http://127.0.0.1:8765 uv run python evals/benchmark.py repeat100
+    uv run python evals/semantic_review.py repeat100
 
 Local evidence labels include original100, intermediate100, next100, release100 and verified100. To reproduce the original use the checkpoint server at 6df5bd3 with the current harness. The tests are authored, limited proxies with a small number of deeper transcript checks. The same developer inspected failures during tuning. This is not a blind human evaluation.

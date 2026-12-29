@@ -13,14 +13,15 @@ data/
 evals/*.csv
 evals/*.json
 
-# Local audit captures contain synthetic sessions and catalogue examples
-audit/screenshots/
-audit/evidence/
-audit/baseline/
+# Local test captures contain synthetic sessions and catalogue examples
+/evals/private/
 
 # Unpublished release artifacts
 *.dump
 *.bak
 *.pem
 *.key
-/audit/private/
+/audit/
+
+# Optional local browser speech engine and model
+/web/voice/

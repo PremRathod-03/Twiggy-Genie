@@ -23,7 +23,7 @@ function bubble(text='',mine=false){
   return box
 }
 function warn(msg){
-  if(!msg||/fetch|load failed|network|JSON|unexpected|undefined|timeout|^[A-Z_]+$/i.test(msg))
+  if(!msg||/fetch|load failed|network error|JSON|unexpected|undefined|timeout|^[A-Z_]+$/i.test(msg))
     msg='Connection interrupted. Check your basket and Orders before retrying.'
   const box=document.querySelector('dialog[open]')||document.body
   box.append($('notice'))
@@ -42,7 +42,9 @@ function handleForm(form,submit){
   }
 }
 async function api(path,body,method=body?'POST':'GET'){
-  const r=await fetch('/api/'+path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+  const authenticatingRequest=path==='auth/login'||path==='auth/signup'||path==='profile'&&method==='GET'
+  const signal=authenticatingRequest&&typeof AbortSignal.timeout==='function'?AbortSignal.timeout(20000):undefined
+  const r=await fetch('/api/'+path,{method,signal,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
   const x=await r.json()
   if(r.status===401 && !path.startsWith('auth/')&&!login.open&&$('location').textContent) location.reload()
   if(!r.ok)throw Error(reasons[x.error]||(typeof x.detail==='string'?x.detail:r.status===422?'Check your details and listed allergens.':r.status===429?'Too many attempts. Try again in a minute.':'Could not update. Check your basket and retry.'))
@@ -58,6 +60,7 @@ function card(parent,x){
 async function refresh(snapshot){
   const next=snapshot||await api('cart')
   if(cart&&next.version<cart.version)return
+  if(cart&&next.version!==cart.version)feed.querySelectorAll('.choices').forEach(row=>row.remove())
   cart=next
   basket.replaceChildren()
   $('count').textContent=cart.items.reduce((n,x)=>n+x.quantity,0)
@@ -102,7 +105,7 @@ function watch(id){
     if(['CANCELLED','DELIVERED'].includes(o.status))stream.close()
   }
 }
-async function send(text,approval_ref){
+async function send(text,approval_ref,choice_ref){
   if(busy||!text.trim())return
   busy=true
   $('ask').setAttribute('aria-busy','true')
@@ -113,9 +116,9 @@ async function send(text,approval_ref){
   const trace=el(feed,'details','','trace')
   el(trace,'summary','Genie activity')
   const box=bubble()
-  let ref
+  let ref,choices,switchRef
   try{
-    const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,approval_ref})})
+    const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,approval_ref,choice_ref})})
     if(r.status===401) return location.reload()
     if(!r.ok) throw Error('Please try again in a minute.')
     let buffer=''
@@ -126,13 +129,32 @@ async function send(text,approval_ref){
       for(const s of parts){
         const {event,value}=JSON.parse(s.slice(6))
         if(event==='tool'||event==='mode')el(trace,'div',value.replaceAll('_',' '))
-        if(event==='text'||event==='error')box.append(value)
+        if(event==='text'||event==='error'){box.append(value);box.dataset.reply='true'}
+        if(event==='switch')switchRef=value
+        if(event==='choices')choices=value
         if(event==='preview')ref=value
         if(event==='order')watch(value)
         feed.scrollTop=feed.scrollHeight
       }
     }
     if(!box.textContent.trim())throw Error('Interrupted')
+    if(switchRef){
+      const row=el(box,'div','','approval')
+      button(row,'Start new basket',()=>{row.remove();return send('start new basket',switchRef)})
+      button(row,'Keep current basket',()=>{row.remove();return send('keep current basket',switchRef)})
+    }
+    if(choices){
+      feed.querySelectorAll('.choices').forEach(row=>row.remove())
+      const row=el(box,'div','','choices')
+      choices.items.forEach((item,i)=>{
+        const ordinal=['first','second','third'][i]
+        const verb=item.switch?'Review switch':choices.operation==='set'?'Set total':'Add'
+        const label=verb+' · '+choices.count+' × '+item.name+' · ₹'+choices.count*item.price
+        const pick=button(row,label,()=>send('Add the '+ordinal+' one',undefined,choices.ref))
+        pick.title=item.merchant
+        pick.setAttribute('aria-label',label+' from '+item.merchant)
+      })
+    }
     if(ref){
       const row=el(box,'div','','approval')
       button(row,'Yes',()=>{row.remove();return send('yes',ref)}).className='primary'
@@ -351,20 +373,58 @@ handleForm($('profile'),async e=>{
   settings.close()
   await start()
 })
-handleForm($('account'),async e=>{
-  await api('auth/'+e.submitter.value,Object.fromEntries(new FormData(e.target)))
-  await start()
-})
+const account=$('account')
+let signup=false, authenticating=false
+$('authSwitch').onclick=()=>{
+  signup=!signup
+  $('authTitle').textContent=$('authSubmit').textContent=signup?'Create account':'Sign in'
+  $('authSubmit').value=signup?'signup':'login'
+  $('authPrompt').textContent=signup?'Already registered?':'New here?'
+  $('authSwitch').textContent=signup?'Sign in':'Create account'
+  account.elements.password.autocomplete=signup?'new-password':'current-password'
+  $('passwordHelp').hidden=!signup
+  $('authError').textContent=''
+  account.elements.email.focus()
+}
+async function authenticate(mode,details){
+  if(authenticating)return
+  authenticating=true
+  const action=mode==='demo'?$('demo'):$('authSubmit')
+  const label=action.textContent
+  action.textContent=mode==='signup'?'Creating account…':mode==='demo'?'Starting demo…':'Signing in…'
+  $('authError').textContent=''
+  const controls=login.querySelectorAll('button,input')
+  controls.forEach(x=>x.disabled=true)
+  let accepted=false
+  try{
+    await api('auth/'+(mode==='demo'?'signup':mode),details)
+    accepted=true
+    await start()
+    window.onpopstate()
+  }catch(err){
+    const msg=accepted?'Signed in, but the app could not load. Refresh and check that cookies are enabled.':
+      err.name==='TimeoutError'?'The server took too long. Try signing in again.':
+      err.message==='Account already registered'?'This email already has an account. Choose Sign in.':
+      err.message==='Invalid login'?'Incorrect email or password. Check both and try again.':
+      err.message.includes('Too many')?err.message:'Could not reach the service. Check your connection and try again.'
+    if(login.open)$('authError').textContent=msg
+    else warn(msg)
+  }finally{
+    controls.forEach(x=>x.disabled=false)
+    action.textContent=label
+    authenticating=false
+  }
+}
+handleForm(account,()=>authenticate($('authSubmit').value,Object.fromEntries(new FormData(account))))
 $('token').onclick=async()=>$('secret').textContent=(await api('tokens',{})).token
 $('revoke').onclick=async()=>{await api('tokens',undefined,'DELETE');$('secret').textContent='Other sessions revoked'}
 $('logout').onclick=async()=>{await api('auth/logout',{});location.reload()}
 $('demo').onclick=async()=>{
   const id=crypto.randomUUID()
-  await api('auth/signup',{email:id+'@demo.invalid',password:crypto.randomUUID()})
-  await start()
+  await authenticate('demo',{email:id+'@demo.invalid',password:crypto.randomUUID()})
 }
 const Voice=window.SpeechRecognition||window.webkitSpeechRecognition
-if(!Voice)$('voice').hidden=true
+if(!Voice||!window.isSecureContext)$('voice').hidden=true
 let listening
 if(Voice)$('voice').onclick=()=>{
   if(listening){listening.stop();return}
@@ -377,12 +437,24 @@ if(Voice)$('voice').onclick=()=>{
     warn('Review your words before sending.')
   }
   recognition.onend=()=>{
+    if(listening!==recognition)return
     listening=null
     $('voice').textContent='Mic'
     $('voice').setAttribute('aria-pressed','false')
   }
-  recognition.onerror=()=>warn('Voice input unavailable. Type your message instead.')
-  recognition.start()
+  recognition.onerror=e=>{
+    const messages={
+      'not-allowed':'Allow microphone access in site settings and your system settings, then try again.',
+      'service-not-allowed':'This browser blocked speech recognition. Try Chrome or keyboard dictation.',
+      'audio-capture':'No working microphone detected. Check your input device.',
+      'no-speech':'No speech detected. Tap Mic and speak again.',
+      'network':'Speech service unreachable. Try keyboard dictation or type your message.',
+      'language-not-supported':'English (India) recognition is unavailable. Try keyboard dictation.'
+    }
+    if(e.error!=='aborted')warn(messages[e.error]||'Speech recognition failed. Try keyboard dictation.')
+    recognition.onend()
+  }
+  try{recognition.start()}catch{warn('Could not start the microphone. Check browser permissions.');return}
   listening=recognition
   $('voice').textContent='Listening · Stop'
   $('voice').setAttribute('aria-pressed','true')
@@ -390,15 +462,18 @@ if(Voice)$('voice').onclick=()=>{
 login.oncancel=e=>e.preventDefault()
 start().then(()=>window.onpopstate()).catch(()=>login.showModal())
 if('speechSynthesis' in window){
-  const speak=button($('ask'),'Read',()=>{
-    if(speechSynthesis.speaking||speechSynthesis.pending){speechSynthesis.cancel();speak.textContent='Read';return}
-    const last=[...feed.querySelectorAll('.bubble:not(.mine)')].pop()
-    if(!last||listening)return
-    const utterance=new SpeechSynthesisUtterance(last.innerText)
-    utterance.onend=()=>speak.textContent='Read'
+  const speak=button($('ask'),'Read aloud',()=>{
+    if(speechSynthesis.speaking||speechSynthesis.pending){speechSynthesis.cancel();speak.textContent='Read aloud';return}
+    const last=[...feed.querySelectorAll('.bubble[data-reply]')].pop()
+    if(!last)return warn('Send a message first to hear Genie’s reply.')
+    if(listening)return
+    const utterance=new SpeechSynthesisUtterance(Array.from(last.childNodes).filter(n=>n.nodeType===Node.TEXT_NODE).map(n=>n.textContent).join(''))
+    utterance.lang='en-IN'
+    utterance.onend=()=>speak.textContent='Read aloud'
     utterance.onerror=()=>{utterance.onend();warn('Speech unavailable. Read the reply in chat.')}
     speak.textContent='Stop reading'
     speechSynthesis.speak(utterance)
   })
   speak.type='button'
+  speak.title='Read the latest Genie reply aloud'
 }

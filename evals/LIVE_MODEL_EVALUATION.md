@@ -26,7 +26,7 @@
 
 The measured release run used openai/gpt-oss-20b. Of 33 extraction attempts, 26 returned validated JSON. Cases 3, 9, 13, 15, 17, 21 and 23 received HTTP 429 and used local rules. Seven other tasks took deterministic paths. The result fails the stricter zero-fallback criterion. The 40-task total measures the entire controller. Equivalent fallback scores mean this set alone demonstrates no incremental model benefit.
 
-Raw local traces are in audit/evidence/release-live40.json. The first run in live40.json credited 39/40, with 22 valid proposals, one invalid and ten rate limits. The paced intermediate final-live40.json credited 40/40 with 30 valid, one invalid and two rate limits. The reported release run followed the revised model instructions. A later deterministic middle-option fix was tested separately. No supplied task depends on that reference. Tokens in the table are for the release run alone and include reported usage only. Across all three 40-case files and three paired files the provider reported 26,288 input and 5,485 output tokens. No invoice or cost field was available.
+Raw local traces are in evals/private/evidence/release-live40.json. The first run in live40.json credited 39/40, with 22 valid proposals, one invalid and ten rate limits. The paced intermediate final-live40.json credited 40/40 with 30 valid, one invalid and two rate limits. The reported release run followed the revised model instructions. A later deterministic middle-option fix was tested separately. No supplied task depends on that reference. Tokens in the table are for the release run alone and include reported usage only. Across all three 40-case files and three paired files the provider reported 26,288 input and 5,485 output tokens. No invoice or cost field was available.
 
 ## Paired behavioral evidence
 
@@ -36,7 +36,7 @@ Raw local traces are in audit/evidence/release-live40.json. The first run in liv
 
 Start a dedicated local service with the private .env and a new SQLite path. Leave DATABASE_URL blank. Use the same PORT in the server environment and URL. The benchmark creates isolated users, previews and simulated orders. Run only on an authorized test service.
 
-    BASE=http://127.0.0.1:8765 REQUIRE_GROQ=1 EVAL_DELAY=5 OUT=audit/evidence/repeat-live.json uv run python collect_eval.py
-    uv run python -c 'import json,evaluate; print(evaluate.report(json.load(open("audit/evidence/repeat-live.json"))))'
+    BASE=http://127.0.0.1:8765 REQUIRE_GROQ=1 EVAL_DELAY=5 OUT=evals/private/evidence/repeat-live.json uv run python collect_eval.py
+    uv run python -c 'import json,evaluate; print(evaluate.report(json.load(open("evals/private/evidence/repeat-live.json"))))'
 
 Use make verify-live to reject any fallback. See [the scorer rubric](FALLBACK_EVALUATION.md) for interpretation. These tests do not establish hosted credentials or behavior.

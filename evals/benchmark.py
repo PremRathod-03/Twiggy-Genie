@@ -5,7 +5,7 @@ from pathlib import Path
 base=os.environ["BASE"]
 assert base.startswith("http://127.0.0.1:")
 def tasks():
-    for line in Path("audit/tasks.txt").read_text().splitlines():
+    for line in Path("evals/tasks.txt").read_text().splitlines():
         if line.startswith("["):
             category=line[1:-1]
             continue
@@ -43,5 +43,5 @@ suite=list(tasks())
 assert list(collections.Counter(t[0] for t in suite).values())==[20,15,15,10,10,10,10,5,5]
 with ThreadPoolExecutor(6) as pool:
     results=list(pool.map(run,suite))
-Path("audit/evidence/"+sys.argv[1]+".json").write_text(json.dumps(results,ensure_ascii=False,indent=2))
+Path("evals/private/evidence/"+sys.argv[1]+".json").write_text(json.dumps(results,ensure_ascii=False,indent=2))
 print(sum(not row["errors"] for row in results),len(results))

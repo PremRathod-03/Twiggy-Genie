@@ -40,10 +40,18 @@
 <button class="primary">Save preferences</button></form>
 <hr><button id="token">Create MCP token</button><button id="revoke">Revoke other sessions</button><p id="secret"></p><button id="logout">Sign out</button></dialog>
 <dialog id="switch"><h2>Switch restaurants?</h2><p id="decision"></p><button id="keep" autofocus>Keep current basket</button><button id="current">Browse current restaurant</button><button class="primary" id="replace">Start new basket</button></dialog>
-<dialog id="login"><div class="brand"><i>✦</i> twiggy<span>genie</span></div><h2>Find your next meal.</h2>
-<form id="account"><label>Email<input name="email" type="email" required></label>
-<label>Password<input name="password" type="password" minlength="10" required placeholder="10+ characters"></label>
-<button class="primary" value="login">Log in</button> <button value="signup">Create account</button></form><hr>
-<button id="demo">Try a fresh demo →</button></dialog>
+<dialog id="login" aria-labelledby="authTitle">
+<div class="brand"><i>✦</i> twiggy<span>genie</span></div>
+<h2 id="authTitle">Sign in</h2>
+<form id="account">
+<label>Email<input name="email" type="email" autocomplete="username" required></label>
+<label>Password<input name="password" type="password" autocomplete="current-password" minlength="10" maxlength="200" required></label>
+<small id="passwordHelp" hidden>Use at least 10 characters.</small>
+<p id="authError" role="alert"></p>
+<button class="primary" id="authSubmit" value="login">Sign in</button>
+</form>
+<div class="authChoice"><span id="authPrompt">New here?</span> <button id="authSwitch" type="button">Create account</button></div>
+<button id="demo" type="button">Try a fresh demo →</button>
+</dialog>
 <div id="notice" role="alert"></div>
-<script src="/app.js"></script></html>
+<script src="/app.js"></script><script type="module" src="/dictation.js"></script></html>

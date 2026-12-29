@@ -1,4 +1,4 @@
-import json,os,tempfile,unittest
+import os,tempfile,unittest
 from datetime import datetime
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
@@ -65,6 +65,81 @@ class Engineering(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(assess(row),"CONSTRAINT_VIOLATION")
         row["turns"][0]["orders"]=[{}]
         self.assertEqual(assess(row),"UNAUTHORIZED_ACTION")
+    async def test_repeat_same_dosa_and_greeting(self):
+        async def call(name,**kw):
+            return getattr(c,name)(**kw).model_dump()
+        async def emit(key,value): pass
+        async def say(text):
+            return await genie.reply(genie.Message(text=text),call,emit,"repeat")
+        c.add_to_cart("D2101")
+        self.assertIn("badhiya",await say("Kaise ho?"))
+        answer=await say("Add another masala dosa")
+        self.assertIn("₹544",answer)
+        self.assertIn("₹44 over",answer)
+        self.assertEqual(c.view_cart().total,272)
+        c.principal.set(c.identify(c.create(c.Profile(city="Bengaluru",diet="veg",budget=700))))
+        c.add_to_cart("D2114")
+        self.assertIn("₹544",await say("Add another masala dosa"))
+        self.assertEqual([(x["id"],x["quantity"]) for x in c.view_cart().items],[("D2114",2)])
+
+    async def test_choices_follow_through(self):
+        events={}
+        async def call(name,**kw):
+            if "constraints" in kw: kw["constraints"]=c.Limits(**kw["constraints"])
+            return getattr(c,name)(**kw).model_dump()
+        async def emit(key,value): events[key]=value
+        async def say(text,**kw):
+            return await genie.reply(genie.Message(text=text,**kw),call,emit,"choices")
+        with patch.dict(os.environ,GROQ_API_KEY=""):
+            await say("Show dosas")
+            original=events["choices"]["ref"]
+            await say("Show idli")
+            self.assertIn("changed",await say("Add the first one",choice_ref=original))
+            self.assertFalse(c.view_cart().items)
+            c.add_to_cart("D2101")
+            reply=await say("Add another masala dosa")
+            self.assertIn("different dishes",reply)
+            self.assertEqual(c.view_cart().total,272)
+            options=events["choices"]
+            self.assertEqual(options["count"],2)
+            self.assertTrue(all(x["switch"] and x["price"]*2<=500 for x in options["items"]))
+            await say("Which is fastest?")
+            rows=genie.recall("choices",c.view_cart().version)["options"]["rows"]
+            chosen=min(rows,key=lambda row:row["eta_minutes"])
+            self.assertIn(chosen["name"],await say("How long will it take?"))
+            await say("Add that one")
+            self.assertEqual(c.view_cart().total,272)
+            await say("start new basket",approval_ref=events["switch"])
+            self.assertEqual([(i["id"],i["quantity"]) for i in c.view_cart().items],[(chosen["id"],2)])
+            with c.transaction() as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM orders").fetchone()[0],0)
+
+    async def test_named_quantity_and_size(self):
+        events={}
+        async def call(name,**kw):
+            if "constraints" in kw: kw["constraints"]=c.Limits(**kw["constraints"])
+            return getattr(c,name)(**kw).model_dump()
+        async def emit(key,value): events[key]=value
+        async def say(text):
+            return await genie.reply(genie.Message(text=text),call,emit,"size")
+        with patch.dict(os.environ,GROQ_API_KEY=""):
+            c.add_to_cart("D1951")
+            for text in ("order two rasmalais","order 2 rasmalai"):
+                answer=await say(text)
+                self.assertIn("₹372",answer)
+                self.assertEqual([(x["id"],x["quantity"]) for x in c.view_cart().items],[("D1951",2)])
+            await say("order one rasmalai")
+            await say("add one more rasmalai")
+            self.assertEqual(c.view_cart().total,372)
+            await say("clear basket")
+            answer=await say("order two rasmalais from Spice Kitchen 79")
+            self.assertIn("Which version",answer)
+            self.assertFalse(c.view_cart().items)
+            await say("large")
+            self.assertEqual([(x["id"],x["quantity"]) for x in c.view_cart().items],[("D1975",2)])
+            with c.transaction() as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM orders").fetchone()[0],0)
+
     def test_session(self):
         genie.remember("a",1,selected=1)
         self.assertFalse(genie.recall("b",1))

@@ -1,11 +1,11 @@
-import os,secrets,json,sys
+import os,secrets,sys
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 base=os.getenv("BASE","http://127.0.0.1:18768")
 phase=sys.argv[1]
-folder=Path("audit/screenshots")/phase
-log=open("audit/evidence/"+phase+".log","w")
+folder=Path("evals/private/screenshots")/phase
+log=open("evals/private/evidence/"+phase+".log","w")
 def record(*args): print(*args,file=log,flush=True)
 pw=sync_playwright().start()
 browser=pw.chromium.launch()
@@ -27,6 +27,7 @@ def say(t):
     wait()
     record(t,p.locator(".bubble:not(.mine)").last.inner_text()[:220],p.inner_text("#count"))
 def account(email,password,op):
+    if op=="signup": click("#authSwitch")
     p.fill('[name=email]',email)
     p.fill('[name=password]',password)
     click('[value='+op+']')

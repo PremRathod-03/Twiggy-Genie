@@ -22,4 +22,4 @@ def run(base):
                 rows.append(response)
                 time.sleep(float(os.getenv("PAIR_DELAY","7")) if len(rows)<6 and any(k=="provider" and v.get("model") for k,v in response["trace"]) else 0)
     return rows
-Path(os.getenv("PAIR_OUT","audit/evidence/paired.json")).write_text(json.dumps([run(base) for base in sys.argv[1:]],indent=2,ensure_ascii=False))
+Path(os.getenv("PAIR_OUT","evals/private/evidence/paired.json")).write_text(json.dumps([run(base) for base in sys.argv[1:]],indent=2,ensure_ascii=False))

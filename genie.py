@@ -74,6 +74,7 @@ def food_prompt(text):
 class Message(BaseModel):
     text:str=Field(min_length=1,max_length=800)
     approval_ref:str|None=None
+    choice_ref:str|None=None
 
 class Proposal(BaseModel,extra="forbid",strict=True):
     intent:Literal["discover","refine","reference","clarify"]|None=None
@@ -220,6 +221,8 @@ async def reply(msg,call,emit,session_id):
         return "Checkout stopped. Your basket is unchanged."
     if re.search(r"\b(?:do not|don't|dont|never|not|mat)\s+(?:please |ever )?(?:cancel|place|add|buy|remove|swap|replace|confirm|order|send|mangwa)\b",t):
         return "I paused checkout. Your cart and orders are unchanged."
+    if re.fullmatch(r"(?:(?:hi|hey|hello|namaste|bhai|genie)[, ]+)?(?:kais[aei] (?:ho|hai|hain)|kya haal (?:hai|chaal hai)|sab badhiya)(?:[, ]+(?:aap|tum|bhai|genie))?",t):
+        return "Main badhiya hoon, shukriya! Aap kaise ho? Aaj kya khane ka mann hai?"
     if re.fullmatch(r"(?:hi+|ho|hey+|hello+|yo|namaste|good (?:morning|afternoon|evening))(?: there| genie| bhai)?",t):
         return "Hello! What are you craving? I can show dishes near you."
     if re.fullmatch(r"(?:thanks.*|thank you.*|bye|good night|cool|nice|okay|ok|hmm+|lol|i see)",t):
@@ -269,6 +272,66 @@ async def reply(msg,call,emit,session_id):
     items=cart["items"]
     state=recall(session_id,cart["version"])
     options=state.get("options")
+    if msg.choice_ref and (not options or options.get("ref")!=msg.choice_ref):
+        return "Those choices have changed. Ask me to show the latest options."
+
+    async def present(choices,args,term="",cuisine="",rank=None,count=1,operation="add"):
+        selected=option_state(choices,args,term,cuisine,cart["version"],rank)
+        selected.update(ref=c.secrets.token_hex(12),count=count,operation=operation)
+        remember(session_id,cart["version"],options=selected)
+        await emit("options",[x["id"] for x in choices])
+        await emit("choices",dict(ref=selected["ref"],count=count,operation=operation,items=[
+            dict(name=x["name"],price=x["price"],merchant=x["restaurant"],
+                 switch=bool(items and x["restaurant_id"]!=items[0]["restaurant_id"]))
+            for x in choices]))
+        return " · ".join(f"{i}. {x['name']} from {x['restaurant']} ₹{count*x['price']} ({x['eta_minutes']} min)"
+                          for i,x in enumerate(choices,1))
+
+    async def affordable(row,count):
+        merchant=row["restaurant_id"]
+        remaining=cart["remaining"]
+        args=dict(restaurant_id=merchant,max_price=remaining)
+        matches=(await call("search_restaurants",**args,limit=500))["matches"]
+        if matches:
+            choices=sorted(matches,key=lambda x:x["price"])[:3]
+            return f"With ₹{remaining} left, you can add one of these: "+await present(choices,args)
+        reason=f"No eligible add-on at {row['restaurant']} fits the remaining ₹{remaining}."
+        if len(items)!=1: return reason
+        # Look for a full replacement without silently dropping the requested quantity.
+        args=dict(max_total=cart["budget"])
+        term=row["name"].split(" (")[0]
+        for query in (term,""):
+            rows=(await call("search_restaurants",query=query,quantity=count,limit=500,**args))["matches"]
+            rows=[x for x in rows if x["restaurant_id"]!=merchant and
+                  (not query or x["name"].split(" (")[0].casefold()==query.casefold())]
+            if rows:
+                choices=sorted(rows,key=lambda x:(x["price"],x["eta_minutes"]))[:3]
+                change="the same dish" if query else "different dishes"
+                return (reason+f" If you switch restaurants, here are options for {change}. "
+                        f"Each price covers {count} portions. "+await present(choices,args,query,count=count))
+        return reason+f" I couldn't find {count} affordable portions elsewhere either."
+
+    # Resolve repeats against the basket before catalogue ranking can change the variant.
+    repeat=re.fullmatch(r"(?:please )?(?:add |get me |i want )?(?:another|one more)(?: (.+?))?(?: please)?",t)
+    if repeat and items:
+        name=repeat[1] or "one"
+        if name in ("one","of those","of the same","same"):
+            matches=items
+        else:
+            matches=[x for x in items if re.search(r"\b"+re.escape(name)+r"(?!\w)",x["name"].casefold())]
+        if len(matches)>1:
+            return "Which dish should I repeat? Use + beside the exact item in your basket."
+        if matches:
+            row=matches[0]
+            count=row["quantity"]+1
+            total=cart["total"]+row["price"]
+            if count>50: return "You can have up to 50 portions of one dish."
+            if total>cart["budget"]:
+                return (f"{count} × {row['name']} at ₹{row['price']} each would bring your basket to "
+                        f"₹{total}, ₹{total-cart['budget']} over your ₹{cart['budget']} limit. "
+                        "Your basket is unchanged. "+await affordable(row,count))
+            await call("add_to_cart",dish_id=row["id"],quantity=1,expected_cart_version=cart["version"])
+            return await show()
     if "saved" in state and re.search(r"\b(?:save|saved|saving|unchanged|same quantity)\b",t):
         return f"I kept the quantity at {state['quantity']}. You saved ₹{state['saved']}. Your total is ₹{cart['total']}."
     if re.search(r"\b(?:save|saved|saving)\b",t) and "how much" in t:
@@ -288,6 +351,23 @@ async def reply(msg,call,emit,session_id):
     if "cheapest" in t and "side" in t and items:
         if cart["remaining"]<=0:return "You have no remaining budget. Keep your basket or remove a dish first."
         t="add cheapest eligible side"
+    if options and options["rows"]:
+        rows=options["rows"]
+        count=options.get("count",1)
+        compare=re.fullmatch(r"(?:which|what)(?: one)?(?: is|'s)?(?: the)? (cheapest|fastest|mildest|highest rated)(?: one| option)?",t)
+        if compare:
+            key={"cheapest":"price","fastest":"eta_minutes","mildest":"spice_level","highest rated":"rating"}[compare[1]]
+            pick=max if key=="rating" else min
+            index=pick(range(len(rows)),key=lambda i:rows[i][key])
+            state["selected"]=index
+            row=rows[index]
+            return (f"Option {index+1} is {compare[1]} among those shown. {row['name']} from {row['restaurant']} "
+                    f"₹{row['price']*count} for {count}, {row['eta_minutes']} min, rating {row['rating']}, "
+                    f"spice {row['spice_level']}/5. Say “add that one” to choose it.")
+        if t in {"why","why this","why that one","why did you recommend this","compare them","compare these"}:
+            return " · ".join(f"{i}. {x['name']} at {x['restaurant']} costs ₹{count*x['price']} for {count}, "
+                              f"{x['eta_minutes']} min, rating {x['rating']}, spice {x['spice_level']}/5"
+                              for i,x in enumerate(rows,1))
     if options and ("between the first and third" in t or "middle one" in t):
         if len(options["rows"])!=3:
             return "Which displayed option did you mean?"
@@ -304,7 +384,9 @@ async def reply(msg,call,emit,session_id):
         edit=dict(dish_id=row["id"],quantity=count,expected_cart_version=cart["version"],constraints=args_subset(limits))
         if items and row["restaurant_id"]!=items[0]["restaurant_id"]:
             if second: return "Switch restaurants with one dish first. Your basket is unchanged."
-            save(dict(kind="switch",edit=dict(edit,operation="switch")))
+            ref=c.secrets.token_hex(12)
+            save(dict(kind="switch",edit=dict(edit,operation="switch"),ref=ref))
+            await emit("switch",ref)
             return f"Replace your basket from {items[0]['restaurant']} with {count} × {row['name']} from {row['restaurant']} for ₹{count*row['price']}? Say “start new basket” or “keep current basket”."
         cost=count*(row["price"]+(c.D[second]["price"] if second else 0))
         if cost>cart["remaining"]:
@@ -312,6 +394,47 @@ async def reply(msg,call,emit,session_id):
         if second: edit.update(operation="pair",replace_dish_id=second)
         await call("add_to_cart",**edit)
         return await show()
+
+    # A named order states a target quantity. Only explicit additions increment it.
+    async def choose(row,count,limits,operation):
+        if operation=="set":
+            await call("add_to_cart",dish_id=row["id"],quantity=count,operation="set",
+                       expected_cart_version=cart["version"],constraints=args_subset(limits))
+            return await show()
+        return await add_selected(row,count,limits)
+
+    if options and options.get("operation")=="set" and re.fullmatch(r"add (?:the )?(first|second|third) one",t):
+        index=("first","second","third").index(t.split()[-2])
+        if index>=len(options["rows"]):return "Which displayed item did you mean?"
+        return await choose(options["rows"][index],options["count"],options["args"],"set")
+    if options and re.fullmatch(r"(?:the )?(?:large|regular|small|combo|special)(?: one)?(?: please)?",t):
+        variant=next(word for word in t.split() if word in {"large","regular","small","combo","special"})
+        matching=[x for x in options["rows"] if f"({variant})" in x["name"].casefold()]
+        if len(matching)!=1:return "Please choose the exact item from the displayed options."
+        return await choose(matching[0],options.get("count",1),options["args"],options.get("operation","add"))
+
+    named=re.fullmatch(r"(?:please )?(order|add|get me) (\d+|one|two|three|four|five|ten) (more )?(.+?)(?: in total| total| please)?",t)
+    if named:
+        verb,number,more,requested=named.groups()
+        count=int(number) if number.isdigit() else WORDS[number]
+        if not 1<=count<=50:return "Choose between 1 and 50 portions."
+        request,_,place=requested.partition(" from ")
+        sizes={"large","regular","special","combo","small"}
+        size=next((w for w in request.split() if w in sizes),None)
+        family=" ".join(w for w in request.split() if w!=size)
+        def matches_dish(row):
+            name=row["name"].casefold()
+            base=name.split(" (")[0]
+            return (family in (base,base+"s",base+"es") and
+                    (not place or place==row["restaurant"].casefold()) and
+                    (not size or f"({size})" in name))
+        existing=[row for row in items if matches_dish(row)]
+        if existing:
+            op="add" if more or (verb=="add" and not t.endswith(" total")) else "set"
+            if len(existing)==1:
+                return await choose(existing[0],count,{},op)
+            summary=await present(existing[:3],{},count=count,operation=op)
+            return "Which basket item do you mean? "+summary
 
     if re.search(r"\badd (?:the )?(?:first|second|third|fourth)\b",t):
         if not options:return "Which list should I use? Ask me to show options first."
@@ -323,23 +446,33 @@ async def reply(msg,call,emit,session_id):
         selected=[options["rows"][i] for i in indices]
         if requested and any(requested not in x["name"].lower() for x in selected):
             return "That option doesn't match the requested dish. Which item did you mean?"
+        if len(selected)==2 and options.get("count",1)>1:
+            return "Choose one replacement for the whole basket."
         if len(selected)==2 and selected[0]["restaurant_id"]!=selected[1]["restaurant_id"]:
             return "Those choices are from different restaurants. Which one should I add?"
-        return await add_selected(selected[0],1,options["args"],selected[1]["id"] if len(selected)==2 else "")
+        return await add_selected(selected[0],options.get("count",1),options["args"],selected[1]["id"] if len(selected)==2 else "")
 
-    if re.search(r"\b(?:contain|allergens?|is this|how long|delivery time|what.*ingredients)\b",t):
-        row=options["rows"][0] if options and options["rows"] else items[-1] if items else None
-        if not row: return "Which dish should I check?"
-        if options: remember(session_id,cart["version"],options=options)
+    if re.search(r"\b(?:contains?|allergens?|is this|how long|delivery time|what.*ingredients)\b",t):
+        rows=options["rows"] if options and options["rows"] else items
+        ordinal=next((i for i,w in enumerate(("first","second","third","fourth")) if re.search(r"\b"+w+r"\b",t)),None)
+        index=ordinal if ordinal is not None else state.get("selected",0 if len(rows)==1 else None)
+        if index is None or index>=len(rows): return "Which dish should I check?"
+        row=rows[index]
+        if options and options["rows"]: state["selected"]=index
         return f"{row['name']} · {row['veg_type']} · {row['eta_minutes']} min · Listed allergens: {', '.join(row['allergens']) or 'none'}. Check with the restaurant for other ingredients."
     if re.fullmatch(r"(?:please )?(?:add|choose|take|i'll take|can i get|give me) (?:the )?(?:(?:first|second|third|that|this|both|two of these|1st|2nd|3rd|option [123])(?: one| dish| item| options| of them)?)(?: please)?",t):
         if not options: return "Please show me the dishes first. Which food should I look for?"
         rows=options["rows"]
         index=2 if re.search("third|3rd|option 3",t) else 1 if re.search("second|2nd|option 2",t) else state.get("selected",0)
         if index>=len(rows) or ("both" in t and len(rows)<2): return "Please choose an available option."
+        if options.get("operation")=="set":
+            if "both" in t:return "Choose one basket item to update."
+            return await choose(rows[index],options["count"],options["args"],"set")
         if "both" in t and rows[0]["restaurant_id"]!=rows[1]["restaurant_id"]:
             return "Those options come from different restaurants. Choose one to start a basket."
-        return await add_selected(rows[index],2 if "two of" in t else 1,options["args"],rows[1]["id"] if "both" in t else "")
+        if "both" in t and options.get("count",1)>1: return "Choose one replacement for the whole basket."
+        if "both" in t or re.search(r"\b(?:first|1st|option 1)\b",t): index=0
+        return await add_selected(rows[index],2 if "two of" in t else options.get("count",1),options["args"],rows[1]["id"] if "both" in t else "")
     if re.fullmatch(r"(?:yes,? but )?(?:add (?:one more|another)|one more|ek aur add karo|ek hata do|remove one)",t):
         if not items: return "Which dish should I change?"
         row=items[-1]
@@ -454,7 +587,8 @@ async def reply(msg,call,emit,session_id):
     elif "from " in t: return "I couldn't verify that restaurant. Which restaurant did you mean?"
     if items and not merchant and not (browse and ("instead" in t or (options and "restaurant_id" not in options["args"]))): args.setdefault("restaurant_id",items[0]["restaurant_id"])
     term=dish_terms(target)
-    if term and "regular" in target: term+=" regular"
+    variant=next((w for w in target.split() if w in {"regular","large","small","combo","special"}),None)
+    if term and variant: term+=" "+variant
     cuisine=next((v for v in sorted({r["cuisine"] for r in c.R.values()}) if v.lower() in t),"")
     if "dessert" in t: cuisine="Desserts"
     if proposal:
@@ -474,6 +608,18 @@ async def reply(msg,call,emit,session_id):
     rows=(await call("search_restaurants",query=term,cuisine=cuisine,quantity=q,limit=500,**args))["matches"]
     if term:
         rows=[x for x in rows if all(word in x["name"].casefold() for word in term.casefold().split())]
+    if variant and term:
+        rows=[x for x in rows if f"({variant})" in x["name"].casefold()]
+    if not browse and not old and term and not variant and re.match(r"^(?:please )?(order|add|get me) ",t):
+        exact=[x for x in rows if x["name"].split(" (")[0].casefold()==term]
+        if exact:
+            rows=exact
+            variants={}
+            for x in rows:
+                variants.setdefault(x["name"],x)
+            if len(variants)>1 or " (" in rows[0]["name"]:
+                summary=await present(list(variants.values())[:3],args,term,cuisine,count=q)
+                return f"Which version would you like? Quantity: {q}. "+summary
     if old:
         rows=[x for x in rows if x["id"]!=old["id"] and not ("swap the paneer" in t and "paneer" in x["name"].lower())]
     if re.search("meal|lunch|dinner|light|snack|breakfast",t):
@@ -530,9 +676,8 @@ async def reply(msg,call,emit,session_id):
         if re.search(r"\b(?:three|3) (?:options|choices|dishes)\b",t) and choices and not rank:
             compatible=[r for r in rows if r["restaurant_id"]==choices[0]["restaurant_id"]]
             if len(compatible)>=3: choices=compatible[:3]
-        remember(session_id,cart["version"],options=option_state(choices,args,term,cuisine,cart["version"],rank))
-        await emit("options",[x["id"] for x in choices])
-        return explanation+" · ".join(f"{i}. {x['name']} from {x['restaurant']} ₹{x['price']} ({x['eta_minutes']} min)" for i,x in enumerate(choices,1))+". Say “add the first one” to choose."
+        summary=await present(choices,args,term,cuisine,rank)
+        return explanation+summary+". Say “add the first one” to choose."
     if not rows:
         if browse:
             remember(session_id,cart["version"],options=option_state([],args,term,cuisine,cart["version"],rank))

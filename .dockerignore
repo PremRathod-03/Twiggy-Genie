@@ -9,3 +9,6 @@
 !web/*.js
 !web/*.html
 !web/*.css
+
+!setup_voice.py
+web/voice/

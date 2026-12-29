@@ -1,4 +1,4 @@
-import unittest,concurrent.futures,tempfile,time
+import unittest,concurrent.futures,tempfile
 from unittest.mock import patch
 import commerce as c
 

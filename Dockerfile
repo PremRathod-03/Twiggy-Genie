@@ -8,6 +8,8 @@ COPY seed.py .
 RUN python seed.py && mkdir /store && chown 1000 /store
 COPY main.py commerce.py genie.py ./
 COPY web web
+COPY setup_voice.py .
+RUN python setup_voice.py && rm -rf data/voice
 ENV DB=/store/twiggy.db PORT=8765
 USER 1000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["python","-c","import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:'+os.environ['PORT']+'/ready', timeout=4).close()"]
